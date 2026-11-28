@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -19,12 +20,15 @@ internal sealed class LoginService(
     IOptions<OmniIdentityOptions> options,
     TimeProvider time)
 {
-    // Hash of a random password, checked when the account is unknown so the answer takes as long as for a known one.
-    private static readonly Lazy<string> DummyHash = new(() => new IdentityPasswordHasher().HashPassword(SecureTokens.Create()));
+    // Hash of a random password made by the configured hasher (one per hasher type), checked when the account is unknown or locked so
+    // the answer takes as long as for a known one and goes through the same code path.
+    private static readonly ConcurrentDictionary<Type, string> DummyHashes = new();
+
+    private string DummyHash() => DummyHashes.GetOrAdd(hasher.GetType(), _ => hasher.HashPassword(SecureTokens.Create()));
 
     public async Task<Outcome<LoginStep>> PasswordStepAsync(LoginRequest? request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request?.Email) || string.IsNullOrEmpty(request.Password)
+        if (string.IsNullOrWhiteSpace(request?.Email) || request.Email.Length > InputRules.MaximumEmailLength || string.IsNullOrEmpty(request.Password)
             || request.Password.Length > IdentityPasswordOptions.MaximumLength)
         {
             return IdentityErrors.InvalidCredentials;
@@ -34,13 +38,13 @@ internal sealed class LoginService(
         var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
         if (user?.PasswordHash is null)
         {
-            hasher.VerifyHashedPassword(DummyHash.Value, request.Password);
+            hasher.VerifyHashedPassword(DummyHash(), request.Password);
             return IdentityErrors.InvalidCredentials;
         }
 
         if (lockout.IsLocked(user))
         {
-            hasher.VerifyHashedPassword(DummyHash.Value, request.Password);
+            hasher.VerifyHashedPassword(DummyHash(), request.Password);
             return IdentityErrors.LockedOut;
         }
 

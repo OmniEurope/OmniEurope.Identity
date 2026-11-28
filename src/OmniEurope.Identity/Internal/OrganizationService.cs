@@ -21,6 +21,8 @@ namespace OmniEurope.Identity.Internal;
 internal sealed class OrganizationService(
     IdentityDb db, IIdentityAuthorization authorization, UserProfiles profiles, IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
+    private const int MaximumRolesPerMember = 50;
+
     public async Task<Outcome<OrganizationSummary>> CreateAsync(Guid userId, CreateOrganizationRequest? request, CancellationToken cancellationToken)
     {
         if (!options.Value.Organizations.AnyUserCanCreate && !await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false))
@@ -69,6 +71,11 @@ internal sealed class OrganizationService(
 
         var user = await FindUserAsync(request?.Email, cancellationToken).ConfigureAwait(false);
         var roleIds = (request?.RoleIds ?? []).Distinct().ToList();
+        if (roleIds.Count > MaximumRolesPerMember)
+        {
+            return IdentityErrors.Validation($"A member holds at most {MaximumRolesPerMember} roles.");
+        }
+
         var roles = await db.Roles.AsNoTracking().Where(role => roleIds.Contains(role.Id)).Select(role => new { role.Id, role.IsOwnerRole })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (user is null || roles.Count != roleIds.Count)
