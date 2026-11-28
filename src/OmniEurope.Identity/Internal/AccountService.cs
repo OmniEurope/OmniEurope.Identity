@@ -14,10 +14,17 @@ internal sealed class AccountService(
     EmailFlowService emails,
     BootstrapAdministrators bootstrap,
     UserProfiles profiles,
+    IdentityFeatureState features,
     IOptions<OmniIdentityOptions> options,
     TimeProvider time)
 {
-    public async Task<Outcome<UserProfile>> RegisterAsync(RegisterRequest? request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates an account. When the address must be confirmed, the outcome never tells whether the address already has an account: the
+    /// value is null both for a new address (the account is created and the confirmation link sent) and for a known one (nothing is
+    /// created; an enabled account receives a password reset link, which proves the mailbox, a disabled one nothing). Otherwise the
+    /// profile of the new account, or <see cref="IdentityErrors.EmailTaken"/>.
+    /// </summary>
+    public async Task<Outcome<UserProfile?>> RegisterAsync(RegisterRequest? request, CancellationToken cancellationToken)
     {
         var invalid = Validate(request);
         if (invalid is not null)
@@ -25,10 +32,13 @@ internal sealed class AccountService(
             return invalid;
         }
 
-        var normalized = InputRules.NormalizeEmail(request!.Email);
-        if (await db.Users.AnyAsync(user => user.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false))
+        // Hashed before the lookup, so a known address costs the same hashing as a new one.
+        var passwordHash = hasher.HashPassword(request!.Password);
+        var normalized = InputRules.NormalizeEmail(request.Email);
+        var existing = await db.Users.FirstOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
         {
-            return IdentityErrors.EmailTaken;
+            return await AnswerKnownAddressAsync(existing, cancellationToken).ConfigureAwait(false);
         }
 
         var created = new OmniUser
@@ -37,17 +47,18 @@ internal sealed class AccountService(
             Email = request.Email.Trim(),
             NormalizedEmail = normalized,
             DisplayName = request.DisplayName.Trim(),
-            PasswordHash = hasher.HashPassword(request.Password),
+            PasswordHash = passwordHash,
             CreatedAt = time.GetUtcNow().UtcDateTime,
         };
         bootstrap.Apply(created);
-        if (!await TryInsertAsync(created, cancellationToken).ConfigureAwait(false))
+        var winner = await TryInsertAsync(created, cancellationToken).ConfigureAwait(false);
+        if (winner is not null)
         {
-            return IdentityErrors.EmailTaken;
+            return await AnswerKnownAddressAsync(winner, cancellationToken).ConfigureAwait(false);
         }
 
         await emails.SendConfirmationAsync(created, cancellationToken).ConfigureAwait(false);
-        return await profiles.ToProfileAsync(created, cancellationToken).ConfigureAwait(false);
+        return features.EmailConfirmationRequired ? null : await profiles.ToProfileAsync(created, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<UserProfile> GetProfileAsync(Guid userId, CancellationToken cancellationToken)
@@ -73,15 +84,10 @@ internal sealed class AccountService(
     public async Task<IdentityError?> ChangePasswordAsync(Guid userId, Guid? currentSessionId, ChangePasswordRequest? request, CancellationToken cancellationToken)
     {
         var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
-        if (lockout.IsLocked(user))
+        var wrongPassword = await PasswordChecks.VerifyAsync(hasher, lockout, user, request?.CurrentPassword, cancellationToken).ConfigureAwait(false);
+        if (wrongPassword is not null)
         {
-            return IdentityErrors.LockedOut;
-        }
-
-        if (!PasswordChecks.Matches(hasher, user, request?.CurrentPassword))
-        {
-            await lockout.RecordFailureAsync(user, cancellationToken).ConfigureAwait(false);
-            return IdentityErrors.WrongCurrentPassword;
+            return wrongPassword;
         }
 
         var weak = InputRules.CheckPassword(request!.NewPassword, options.Value.Passwords.MinimumLength);
@@ -113,25 +119,44 @@ internal sealed class AccountService(
             : IdentityErrors.Validation($"The display name is required and has at most {InputRules.MaximumNameLength} characters.");
     }
 
-    // Two registrations of the same address can race past the first check; the unique index decides and the loser gets email_taken.
-    private async Task<bool> TryInsertAsync(OmniUser user, CancellationToken cancellationToken)
+    // A known address: email_taken when confirmation is not required; otherwise the same answer as a new address, and the owner of an
+    // enabled account gets a reset link (the owner who forgot the account takes it back, and an account someone else opened with this
+    // address is taken back by the owner of the mailbox).
+    private async Task<Outcome<UserProfile?>> AnswerKnownAddressAsync(OmniUser existing, CancellationToken cancellationToken)
+    {
+        if (!features.EmailConfirmationRequired)
+        {
+            return IdentityErrors.EmailTaken;
+        }
+
+        if (!existing.IsDisabled)
+        {
+            await emails.SendResetAsync(existing, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (UserProfile?)null;
+    }
+
+    // Two registrations of the same address can race past the first check; the unique index decides and the loser is answered as for a
+    // known address. Returns the account that won, null when this one was inserted.
+    private async Task<OmniUser?> TryInsertAsync(OmniUser user, CancellationToken cancellationToken)
     {
         db.Users.Add(user);
         try
         {
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return true;
+            return null;
         }
         catch (DbUpdateException)
         {
             db.Detach(user);
-            var taken = await db.Users.AnyAsync(candidate => candidate.NormalizedEmail == user.NormalizedEmail, cancellationToken).ConfigureAwait(false);
-            if (!taken)
+            var winner = await db.Users.FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == user.NormalizedEmail, cancellationToken).ConfigureAwait(false);
+            if (winner is null)
             {
                 throw;
             }
 
-            return false;
+            return winner;
         }
     }
 }
