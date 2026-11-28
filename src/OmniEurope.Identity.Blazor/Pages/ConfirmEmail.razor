@@ -4,33 +4,61 @@
 <section class="oe-identity oe-identity-confirm-email">
     <h1>Confirm your e-mail address</h1>
 
-    @if (_result is null)
+    @if (string.IsNullOrEmpty(Token))
     {
-        <p role="status">Checking the link.</p>
+        <p role="alert">@IdentityMessages.Describe(IdentityErrorCodes.InvalidToken)</p>
     }
-    else if (_result.Succeeded)
+    else if (_done)
     {
         <p role="status">Your e-mail address is confirmed.</p>
         <p><a href="@IdentityPagePaths.Login">Sign in</a></p>
     }
     else
     {
-        <p role="alert">@IdentityMessages.Describe(_result.ErrorCode)</p>
+        @* The link alone does not confirm: the password proves the account is the reader's, not one opened by someone else with this address. *@
+        <p>Enter the password of the account to confirm the address.</p>
+        <EditForm Model="_model" OnValidSubmit="ConfirmAsync" FormName="oe-identity-confirm-email">
+            <p>
+                <label for="oe-identity-password">Password</label>
+                <InputText id="oe-identity-password" type="password" autocomplete="current-password" required @bind-Value="_model.Password" />
+            </p>
+            <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Confirm the address</button></p>
+        </EditForm>
+    }
+
+    @if (_error == IdentityErrorCodes.InvalidCredentials)
+    {
+        <p role="alert">Wrong password. If you did not create this account, ask for a password reset to take it over.</p>
+        <p><a href="@IdentityPagePaths.ForgotPassword">Forgot password</a></p>
+    }
+    else if (_error is not null)
+    {
+        <p role="alert">@IdentityMessages.Describe(_error)</p>
     }
 </section>
 
 @code {
-    private IdentityCallResult? _result;
+    private readonly PasswordModel _model = new();
+    private string? _error;
+    private bool _busy;
+    private bool _done;
 
     /// <summary>Token of the confirmation link.</summary>
     [SupplyParameterFromQuery]
     public string? Token { get; set; }
 
-    /// <inheritdoc />
-    protected override async Task OnInitializedAsync()
+    private async Task ConfirmAsync()
     {
-        _result = string.IsNullOrEmpty(Token)
-            ? new IdentityCallResult(System.Net.HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken)
-            : await Api.ConfirmEmailAsync(new ConfirmEmailRequest(Token));
+        _busy = true;
+        var result = await Api.ConfirmEmailAsync(new ConfirmEmailRequest(Token!, _model.Password));
+        _busy = false;
+        _model.Password = string.Empty;
+        _error = result.ErrorCode;
+        _done = result.Succeeded;
+    }
+
+    private sealed class PasswordModel
+    {
+        public string Password { get; set; } = string.Empty;
     }
 }

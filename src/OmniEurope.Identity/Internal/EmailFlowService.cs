@@ -12,6 +12,7 @@ internal sealed class EmailFlowService(
     UserTokenService tokens,
     SessionService sessions,
     IIdentityPasswordHasher hasher,
+    LockoutTracker lockout,
     BootstrapAdministrators bootstrap,
     IServiceProvider services,
     IOptions<OmniIdentityOptions> options)
@@ -87,15 +88,34 @@ internal sealed class EmailFlowService(
         bootstrap.Apply(user);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
+        // A sign-in that passed the old password must not finish with the second step after the password changed.
+        await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
         await sessions.RevokeAllAsync(user.Id, null, cancellationToken).ConfigureAwait(false);
         return null;
     }
 
+    /// <summary>
+    /// Confirms the address with the link and the password of the account, checked under the lockout. The link alone is not enough:
+    /// someone who registered another person's address with their own password would otherwise have the account confirmed (and
+    /// promoted when the address is a bootstrap administrator) by the owner of the mailbox clicking it, and keep it with their
+    /// password. A wrong password counts as a failed attempt and leaves the link usable.
+    /// </summary>
     public async Task<IdentityError?> ConfirmEmailAsync(ConfirmEmailRequest? request, CancellationToken cancellationToken)
     {
-        var userId = await tokens.ConsumeAsync(request?.Token, IdentityTokenPurpose.EmailConfirmation, cancellationToken).ConfigureAwait(false);
-        var user = userId is null ? null : await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        var token = await tokens.FindValidAsync(request?.Token, IdentityTokenPurpose.EmailConfirmation, cancellationToken).ConfigureAwait(false);
+        var user = token is null ? null : await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == token.UserId, cancellationToken).ConfigureAwait(false);
         if (user is null)
+        {
+            return IdentityErrors.InvalidToken;
+        }
+
+        var wrongPassword = await PasswordChecks.VerifyAsync(hasher, lockout, user, request?.Password, cancellationToken).ConfigureAwait(false);
+        if (wrongPassword is not null)
+        {
+            return wrongPassword;
+        }
+
+        if (!await tokens.TryConsumeAsync(token!.Id, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidToken;
         }

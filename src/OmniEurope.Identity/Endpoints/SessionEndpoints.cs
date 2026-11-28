@@ -40,7 +40,7 @@ internal static class SessionEndpoints
             return ProblemResults.From(outcome.Error);
         }
 
-        // A grace answer (no rotated session) leaves the cookie alone: the request that rotated the token already set the new one.
+        // No rotated session: a concurrent request with the same token issued the new one and its answer sets the cookie.
         var refresh = outcome.Value!;
         if (refresh.Rotated is not null)
         {

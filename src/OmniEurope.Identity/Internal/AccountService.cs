@@ -12,6 +12,7 @@ internal sealed class AccountService(
     LockoutTracker lockout,
     SessionService sessions,
     EmailFlowService emails,
+    UserTokenService tokens,
     BootstrapAdministrators bootstrap,
     UserProfiles profiles,
     IdentityFeatureState features,
@@ -80,7 +81,7 @@ internal sealed class AccountService(
         return await profiles.ToProfileAsync(user, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Changes the password and closes every other session of the user.</summary>
+    /// <summary>Changes the password, closes every other session of the user and ends the sign-ins waiting for their second step.</summary>
     public async Task<IdentityError?> ChangePasswordAsync(Guid userId, Guid? currentSessionId, ChangePasswordRequest? request, CancellationToken cancellationToken)
     {
         var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
@@ -99,6 +100,8 @@ internal sealed class AccountService(
         user.PasswordHash = hasher.HashPassword(request.NewPassword);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await sessions.RevokeAllAsync(user.Id, currentSessionId, cancellationToken).ConfigureAwait(false);
+        // A sign-in that passed the old password must not finish with the second step after the password changed.
+        await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
         return null;
     }
 

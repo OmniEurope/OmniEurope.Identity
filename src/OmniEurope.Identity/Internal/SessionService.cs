@@ -6,8 +6,9 @@ namespace OmniEurope.Identity.Internal;
 
 /// <summary>
 /// Opens, rotates and closes sessions. A refresh token is exchanged once. Presented again within
-/// <see cref="IdentitySessionOptions.ReuseGrace"/> while its successor is still unused (two tabs refreshing together, a lost
-/// response), it only gets a new access token; any other second use revokes the whole session.
+/// <see cref="IdentitySessionOptions.ReuseGrace"/> while its successor is still unused, it gets a new access token and, after a lost
+/// response, a new refresh token that replaces the unused successor, which can no longer be used; a request that ran at the same moment
+/// as the exchange only gets an access token. Any other second use revokes the whole session.
 /// </summary>
 internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
@@ -52,6 +53,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             return IdentityErrors.SessionExpired;
         }
 
+        var lostToConcurrentExchange = false;
         if (found.Token.UsedAt is null)
         {
             var rotated = await RotateAsync(user, found.Session, found.Token.Id, now, cancellationToken).ConfigureAwait(false);
@@ -59,13 +61,23 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             {
                 return new SessionRefresh(rotated.AccessToken, rotated.AccessTokenExpiresAt, rotated);
             }
+
+            lostToConcurrentExchange = true;
         }
 
-        // The token was exchanged already, by an earlier request or by a concurrent one that won the claim.
-        if (await WithinReuseGraceAsync(found.Token.Id, now, cancellationToken).ConfigureAwait(false))
+        // The token was exchanged already, by an earlier request or by a concurrent one that won the claim. A request that loaded it
+        // unused ran at the same moment as the winner, whose answer sets the cookie: it only gets an access token. A request that
+        // loaded it exchanged may come after a lost answer: its successor is replaced and the new token goes in the cookie.
+        var successorId = await UnusedSuccessorWithinGraceAsync(found.Token.Id, now, cancellationToken).ConfigureAwait(false);
+        if (successorId is not null)
         {
-            var (accessToken, accessExpiresAt) = issuer.Issue(user, found.Session.Id);
-            return new SessionRefresh(accessToken, accessExpiresAt, null);
+            var retried = lostToConcurrentExchange
+                ? AccessOnly(user, found.Session.Id)
+                : await ReplaceSuccessorAsync(user, found.Session, found.Token.Id, successorId.Value, now, cancellationToken).ConfigureAwait(false);
+            if (retried is not null)
+            {
+                return retried;
+            }
         }
 
         // An exchanged token comes back too late or after its successor was used: it was copied. The whole family is revoked.
@@ -128,8 +140,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         }
 
         // Another request exchanged the token first: this successor was never handed out.
-        db.Detach(successor);
-        await db.RefreshTokens.Where(token => token.Id == successor.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        await DiscardAsync(successor, cancellationToken).ConfigureAwait(false);
         return null;
     }
 
@@ -146,24 +157,81 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         return claimed == 1;
     }
 
-    // True when the exchanged token came back within the grace while its successor is still unused and valid.
-    private async Task<bool> WithinReuseGraceAsync(Guid tokenId, DateTime now, CancellationToken cancellationToken)
+    // The successor of an exchanged token that came back within the grace, when that successor is still unused and valid; else null.
+    private async Task<Guid?> UnusedSuccessorWithinGraceAsync(Guid tokenId, DateTime now, CancellationToken cancellationToken)
     {
         var grace = options.Value.Sessions.ReuseGrace;
         if (grace <= TimeSpan.Zero)
         {
-            return false;
+            return null;
         }
 
-        var token = await db.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == tokenId, cancellationToken).ConfigureAwait(false);
-        if (token is not { UsedAt: { } usedAt, ReplacedByTokenId: { } successorId } || now - usedAt > grace)
-        {
-            return false;
-        }
+        // One statement reads the token and its current successor together: a concurrent retry moves the token to a new successor before
+        // it withdraws the old one, so a used successor read here was used by its holder, never by a retry.
+        var pair = await db.RefreshTokens.AsNoTracking().Where(token => token.Id == tokenId)
+            .Join(db.RefreshTokens.AsNoTracking(), token => token.ReplacedByTokenId, successor => (Guid?)successor.Id,
+                (token, successor) => new { token.UsedAt, SuccessorId = successor.Id, SuccessorUsedAt = successor.UsedAt, SuccessorExpiresAt = successor.ExpiresAt })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var usable = pair is { UsedAt: { } usedAt, SuccessorUsedAt: null } && now - usedAt <= grace && pair.SuccessorExpiresAt > now;
+        return usable ? pair!.SuccessorId : null;
+    }
 
-        return await db.RefreshTokens.AsNoTracking()
-            .AnyAsync(candidate => candidate.Id == successorId && candidate.UsedAt == null && candidate.ExpiresAt > now, cancellationToken)
+    // An exchanged token came back within the grace while its successor is unused: the response that carried the successor may never
+    // have arrived, so the browser still holds the exchanged token. The successor is replaced by a new token written in the cookie, so the
+    // browser holds a live token again, and the session never has more than one live token:
+    // 1. the presented token is moved to the new successor, only if it still points to the one read (two retries of the same token
+    //    cannot both move it; the one that loses gets an access token and leaves the cookie to the winner, whose answer sets it);
+    // 2. the old successor is withdrawn (marked used, replaced by nothing) only if still unused, so presenting it later revokes the
+    //    session; when it was used meanwhile, the presented token is a copy and the caller revokes the session.
+    // Null when the session must be revoked.
+    private async Task<SessionRefresh?> ReplaceSuccessorAsync(
+        OmniUser user, OmniSession session, Guid tokenId, Guid successorId, DateTime now, CancellationToken cancellationToken)
+    {
+        var (replacement, refreshToken) = AddRefreshToken(session, now);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        Guid? expected = successorId;
+        Guid? replacedBy = replacement.Id;
+        var moved = await db.RefreshTokens.Where(token => token.Id == tokenId && token.ReplacedByTokenId == expected)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.ReplacedByTokenId, replacedBy), cancellationToken)
             .ConfigureAwait(false);
+        if (moved != 1)
+        {
+            await DiscardAsync(replacement, cancellationToken).ConfigureAwait(false);
+            return AccessOnly(user, session.Id);
+        }
+
+        if (!await WithdrawAsync(successorId, now, cancellationToken).ConfigureAwait(false))
+        {
+            await DiscardAsync(replacement, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        var issued = Issue(user, session.Id, refreshToken, replacement.ExpiresAt);
+        return new SessionRefresh(issued.AccessToken, issued.AccessTokenExpiresAt, issued);
+    }
+
+    // Marks an unused token used without a successor, if nobody used it first; true when this call did.
+    private async Task<bool> WithdrawAsync(Guid tokenId, DateTime now, CancellationToken cancellationToken)
+    {
+        DateTime? usedAt = now;
+        var withdrawn = await db.RefreshTokens.Where(token => token.Id == tokenId && token.UsedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, usedAt), cancellationToken)
+            .ConfigureAwait(false);
+        return withdrawn == 1;
+    }
+
+    // An access token without a new refresh token: the cookie is left to the concurrent request that issued one.
+    private SessionRefresh AccessOnly(OmniUser user, Guid sessionId)
+    {
+        var (accessToken, accessExpiresAt) = issuer.Issue(user, sessionId);
+        return new SessionRefresh(accessToken, accessExpiresAt, null);
+    }
+
+    // Deletes a token that was saved but never handed out.
+    private async Task DiscardAsync(OmniRefreshToken token, CancellationToken cancellationToken)
+    {
+        db.Detach(token);
+        await db.RefreshTokens.Where(candidate => candidate.Id == token.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private (OmniRefreshToken Token, string RefreshToken) AddRefreshToken(OmniSession session, DateTime now)

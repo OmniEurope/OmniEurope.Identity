@@ -16,10 +16,17 @@ namespace OmniEurope.Identity.Internal;
 /// (an owner holds exactly the permissions of the owner role, nothing more), and assigns an owner role only when holding one;</item>
 /// <item>removes or changes the roles of an owner only when holding an owner role.</item>
 /// </list>
-/// No change may leave the organization without an owner, administrators included.
+/// No change may leave the organization without an owner, administrators included: the changes of the members of one organization run
+/// one after the other (see <see cref="IdentityDb.SerializedForOrganizationAsync"/>), so two owners removing or demoting each other at
+/// the same moment cannot both succeed.
 /// </summary>
 internal sealed class OrganizationService(
-    IdentityDb db, IIdentityAuthorization authorization, UserProfiles profiles, IOptions<OmniIdentityOptions> options, TimeProvider time)
+    IdentityDb db,
+    IIdentityAuthorization authorization,
+    UserProfiles profiles,
+    IdentityFeatureState features,
+    IOptions<OmniIdentityOptions> options,
+    TimeProvider time)
 {
     private const int MaximumRolesPerMember = 50;
 
@@ -61,7 +68,30 @@ internal sealed class OrganizationService(
             : IdentityErrors.Forbidden;
     }
 
+    /// <summary>
+    /// Adds an account by its address, or replaces the roles of a member. When the address must be confirmed, an account whose address
+    /// is not confirmed is answered exactly as an unknown address, so the answer neither reveals it nor lets an address nobody proved
+    /// join an organization.
+    /// </summary>
     public async Task<Outcome<OrganizationMemberSummary>> AddMemberAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
+    {
+        var added = await db.SerializedForOrganizationAsync(
+            organizationId, token => SetMemberRolesAsync(actorId, organizationId, request, token), cancellationToken).ConfigureAwait(false);
+        if (added.Error is not null)
+        {
+            return added.Error;
+        }
+
+        var members = await profiles.MembersAsync(organizationId, cancellationToken).ConfigureAwait(false);
+        return members.First(member => member.UserId == added.Value);
+    }
+
+    /// <summary>Removes the member, its roles and its resource grants in that organization.</summary>
+    public Task<IdentityError?> RemoveMemberAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
+        db.SerializedForOrganizationAsync(organizationId, token => RemoveMemberSerializedAsync(actorId, organizationId, userId, token), cancellationToken);
+
+    // Runs under the organization lock: the rights of the caller and the owners left are read after any concurrent change committed.
+    private async Task<Outcome<Guid>> SetMemberRolesAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
         if (manager.Error is not null)
@@ -95,12 +125,11 @@ internal sealed class OrganizationService(
         await db.UserRoles.Where(role => role.UserId == user.Id && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         db.UserRoles.AddRange(roleIds.Select(roleId => new OmniUserRole { Id = Guid.NewGuid(), UserId = user.Id, RoleId = roleId, OrganizationId = organizationId }));
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var members = await profiles.MembersAsync(organizationId, cancellationToken).ConfigureAwait(false);
-        return members.First(member => member.UserId == user.Id);
+        return user.Id;
     }
 
-    /// <summary>Removes the member, its roles and its resource grants in that organization.</summary>
-    public async Task<IdentityError?> RemoveMemberAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    // Runs under the organization lock, like SetMemberRolesAsync.
+    private async Task<IdentityError?> RemoveMemberSerializedAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
         if (manager.Error is not null)
@@ -214,7 +243,8 @@ internal sealed class OrganizationService(
         }
 
         var normalized = InputRules.NormalizeEmail(email!);
-        return await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        return user is { EmailConfirmed: false } && features.EmailConfirmationRequired ? null : user;
     }
 
     private async Task<string> UniqueSlugAsync(string name, CancellationToken cancellationToken)
