@@ -75,3 +75,4 @@ project uses Semantic Versioning.
 - Member changes of one organization are serialized by a transaction that first writes the organization row, so two
   owners removing or demoting each other at once cannot leave it without an owner.
 - A password change or reset ends the sign-ins waiting for their second step.
+- Client: `IdentityMessages` describes `last_owner` and exposes its `Fallback` sentence.

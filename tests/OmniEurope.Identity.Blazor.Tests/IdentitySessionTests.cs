@@ -89,6 +89,34 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
+    public async Task A_background_renewal_that_cannot_reach_the_server_tries_again_shortly_and_keeps_the_token_meanwhile()
+    {
+        FakeIdentityServer server = null!;
+        ClientHarness harness = null!;
+        server = new FakeIdentityServer((_, number) => number == 2
+            ? throw new HttpRequestException("connection refused")
+            : Task.FromResult(FakeIdentityServer.Json(new AccessTokenResponse(number == 1 ? FirstToken : SecondToken, harness.Clock.GetUtcNow().AddMinutes(15)))));
+        harness = new ClientHarness(server);
+        using (harness)
+        {
+            Assert.Equal(FirstToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+
+            harness.Clock.Advance(TimeSpan.FromMinutes(14) + TimeSpan.FromSeconds(1));
+            await WaitUntilAsync(() => server.CountFor("/session/refresh") == 2);
+            Assert.True(harness.Session.HasAccessToken);
+
+            // The retry timer is created once the failed call has returned: the clock moves a second at a time until it fires.
+            await WaitUntilAsync(() =>
+            {
+                harness.Clock.Advance(TimeSpan.FromSeconds(1));
+                return server.CountFor("/session/refresh") == 3;
+            });
+            Assert.Equal(SecondToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(3, server.CountFor("/session/refresh"));
+        }
+    }
+
+    [Fact]
     public async Task A_refused_renewal_ends_the_session_and_stops_asking_the_server()
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired)));
