@@ -5,18 +5,28 @@ using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor;
 
-/// <summary>Sends identity requests and reads the problem details <c>code</c> of failed answers.</summary>
+/// <summary>
+/// Sends identity requests and reads the problem details <c>code</c> of failed answers. A server that cannot be reached gives
+/// the <see cref="IdentityCallResult.Unreachable"/> code instead of an exception, so the pages show a message rather than fail.
+/// </summary>
 internal sealed class IdentityTransport(IHttpClientFactory httpClientFactory, IOptions<OmniIdentityClientOptions> options)
 {
     public async Task<IdentityCallResult> SendAsync(string clientName, HttpMethod method, string route, object? body, CancellationToken cancellationToken)
     {
-        using var response = await SendRawAsync(clientName, method, route, body, cancellationToken).ConfigureAwait(false);
-        return new IdentityCallResult(response.StatusCode, await ErrorCodeAsync(response, cancellationToken).ConfigureAwait(false));
+        using var response = await TrySendAsync(clientName, method, route, body, cancellationToken).ConfigureAwait(false);
+        return response is null
+            ? new IdentityCallResult(0, IdentityCallResult.Unreachable)
+            : new IdentityCallResult(response.StatusCode, await ErrorCodeAsync(response, cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<IdentityCallResult<T>> SendAsync<T>(string clientName, HttpMethod method, string route, object? body, CancellationToken cancellationToken)
     {
-        using var response = await SendRawAsync(clientName, method, route, body, cancellationToken).ConfigureAwait(false);
+        using var response = await TrySendAsync(clientName, method, route, body, cancellationToken).ConfigureAwait(false);
+        if (response is null)
+        {
+            return new IdentityCallResult<T>(0, IdentityCallResult.Unreachable, default);
+        }
+
         var error = await ErrorCodeAsync(response, cancellationToken).ConfigureAwait(false);
         if (error is not null)
         {
@@ -27,6 +37,19 @@ internal sealed class IdentityTransport(IHttpClientFactory httpClientFactory, IO
         var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         var value = string.IsNullOrWhiteSpace(text) ? default : JsonSerializer.Deserialize<T>(text, JsonSerializerOptions.Web);
         return new IdentityCallResult<T>(response.StatusCode, null, value);
+    }
+
+    // Null when no answer came: the server is down or the network is lost.
+    private async Task<HttpResponseMessage?> TrySendAsync(string clientName, HttpMethod method, string route, object? body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SendRawAsync(clientName, method, route, body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
     }
 
     private async Task<HttpResponseMessage> SendRawAsync(string clientName, HttpMethod method, string route, object? body, CancellationToken cancellationToken)

@@ -67,3 +67,20 @@ public sealed class IdentityAdministrationClientsTests
         return harness;
     }
 }
+
+public sealed class IdentityTransportFailureTests
+{
+    [Fact]
+    public async Task A_server_that_cannot_be_reached_gives_an_unreachable_result_instead_of_an_exception()
+    {
+        var server = new FakeIdentityServer((_, _) => throw new HttpRequestException("connection refused"));
+        using var harness = new ClientHarness(server);
+        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+
+        var result = await api.LoginAsync(new LoginRequest("ada@example.test", "correct horse"), TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(IdentityCallResult.Unreachable, result.ErrorCode);
+        Assert.Equal("The server cannot be reached. Check the connection and try again.", IdentityMessages.Describe(result.ErrorCode));
+    }
+}
