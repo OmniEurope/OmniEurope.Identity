@@ -36,6 +36,14 @@ internal sealed class FakeIdentityServer : HttpMessageHandler
     internal static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = JsonContent.Create(value) };
 
+    // What the server bearer authentication answers to a refused token.
+    internal static HttpResponseMessage BearerChallenge()
+    {
+        var response = Problem(HttpStatusCode.Unauthorized, "session_expired");
+        response.Headers.WwwAuthenticate.Add(new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer"));
+        return response;
+    }
+
     internal static HttpResponseMessage Problem(HttpStatusCode status, string code) =>
         new(status) { Content = new StringContent($$"""{"status":{{(int)status}},"code":"{{code}}"}""", Encoding.UTF8, "application/problem+json") };
 }

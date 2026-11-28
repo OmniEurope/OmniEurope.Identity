@@ -9,13 +9,15 @@ public static class IdentityClientServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the session, the authentication state, the API client and the two identity HTTP clients.
-    /// Meant for Blazor WebAssembly: the session is a singleton, one per browser tab.
+    /// Blazor WebAssembly only: the session is a singleton, one per browser tab.
     /// </summary>
     /// <param name="services">The services.</param>
     /// <param name="configure">Sets <see cref="OmniIdentityClientOptions.ApiBaseAddress"/> and the other settings.</param>
+    /// <exception cref="PlatformNotSupportedException">Called outside a browser, where the singleton session would be shared by every user.</exception>
     public static IServiceCollection AddOmniIdentityClient(this IServiceCollection services, Action<OmniIdentityClientOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        IdentityClientPlatform.EnsureBrowser(IdentityClientPlatform.IsBrowser());
         services.AddOptions<OmniIdentityClientOptions>()
             .Configure(configure)
             .Validate(options => options.ApiBaseAddress is not null, "OmniIdentityClientOptions.ApiBaseAddress is required.");

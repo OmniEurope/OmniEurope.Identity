@@ -49,7 +49,7 @@ public sealed class IdentityBearerHandlerTests
         {
             "/api/identity/session/refresh" => FakeIdentityServer.Json(new AccessTokenResponse(NewToken, clock.GetUtcNow().AddMinutes(15))),
             _ when request.Headers.Authorization?.Parameter == NewToken => new HttpResponseMessage(HttpStatusCode.Created),
-            _ => new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            _ => FakeIdentityServer.BearerChallenge(),
         };
     }
 
@@ -58,7 +58,7 @@ public sealed class IdentityBearerHandlerTests
     {
         var server = new FakeIdentityServer((request, _) => Task.FromResult(request.RequestUri!.AbsolutePath == "/api/identity/session/refresh"
             ? FakeIdentityServer.Json(new AccessTokenResponse(NewToken, DateTimeOffset.MaxValue))
-            : new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+            : FakeIdentityServer.BearerChallenge()));
         using var harness = new ClientHarness(server);
         harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
 

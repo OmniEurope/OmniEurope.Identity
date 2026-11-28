@@ -10,13 +10,21 @@ internal sealed class ClientHarness : IDisposable
 
     private readonly ServiceProvider _provider;
 
-    public ClientHarness(FakeIdentityServer server, FakeTimeProvider? clock = null)
+    public ClientHarness(FakeIdentityServer server, FakeTimeProvider? clock = null, TimeSpan jitter = default, IReadOnlyList<Uri>? trustedOrigins = null)
     {
         Clock = clock ?? NewClock();
         Server = server;
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(Clock);
-        services.AddOmniIdentityClient(options => options.ApiBaseAddress = Api);
+        services.AddOmniIdentityClient(options =>
+        {
+            options.ApiBaseAddress = Api;
+            options.RenewalJitter = jitter;
+            foreach (var origin in trustedOrigins ?? [])
+            {
+                options.TrustedOrigins.Add(origin);
+            }
+        });
         services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
         services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
         services.AddHttpClient("App", client => client.BaseAddress = Api).AddOmniIdentityBearer().ConfigurePrimaryHttpMessageHandler(() => server);

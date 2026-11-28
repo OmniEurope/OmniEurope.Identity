@@ -215,7 +215,8 @@ public sealed class IdentitySession : IDisposable
     private void ScheduleRenewal()
     {
         _renewalTimer?.Dispose();
-        var due = _expiresAt - _options.RenewBeforeExpiry - _timeProvider.GetUtcNow();
+        var jitter = _options.RenewalJitter > TimeSpan.Zero ? _options.RenewalJitter * Random.Shared.NextDouble() : TimeSpan.Zero;
+        var due = _expiresAt - _options.RenewBeforeExpiry - jitter - _timeProvider.GetUtcNow();
         due = due < TimeSpan.Zero ? TimeSpan.Zero : due;
         // Timers refuse very long delays; a token that lives longer is simply renewed earlier than needed.
         due = due > MaxRenewalDelay ? MaxRenewalDelay : due;
