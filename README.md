@@ -287,6 +287,11 @@ dress them. Their texts are in English.
   successor is unused, obtain access tokens and a refresh token until the browser refreshes next: that refresh presents
   the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
   second use.
+- Turning one's own authenticator off keeps the other sessions open (changing the password closes them).
+- A member who manages an organization without being an owner can remove, or replace the roles of, a member who holds
+  more permissions than they do, owners excepted: only what is assigned is checked against the caller's permissions.
+- A recovery code accepted while a parallel failed attempt locks the account is spent even though that sign-in is then
+  refused.
 - The serialization of member changes is proven on SQLite only; on other providers it relies on the row lock taken by
   the first update of the transaction.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
