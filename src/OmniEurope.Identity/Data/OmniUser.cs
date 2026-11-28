@@ -39,6 +39,12 @@ public sealed class OmniUser
     /// <summary>Authenticator secret, encrypted with ASP.NET Core Data Protection; null when no authenticator was set up.</summary>
     public string? TwoFactorSecret { get; set; }
 
+    /// <summary>
+    /// Key of the recovery code hashes (32 random bytes drawn each time codes are issued), encrypted with ASP.NET Core Data Protection;
+    /// null while the user has no recovery codes.
+    /// </summary>
+    public string? RecoveryCodeKey { get; set; }
+
     /// <summary>Last accepted authenticator time step, so a code cannot be replayed.</summary>
     public long LastTwoFactorStep { get; set; }
 

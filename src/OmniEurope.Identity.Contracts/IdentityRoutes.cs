@@ -21,7 +21,10 @@ public static class IdentityRoutes
     /// <summary>Path segment of the session cookie: the cookie is only sent to the routes below it.</summary>
     public const string Session = "session";
 
-    /// <summary>POST, no body: rotates the session cookie and answers <see cref="AccessTokenResponse"/>.</summary>
+    /// <summary>
+    /// POST, no body: rotates the session cookie and answers <see cref="AccessTokenResponse"/>. A token rotated moments ago (reuse grace)
+    /// gets the access token only and the cookie is left as it is.
+    /// </summary>
     public const string Refresh = "session/refresh";
 
     /// <summary>POST, no body: closes the session of the cookie.</summary>
@@ -83,6 +86,12 @@ public static class IdentityRoutes
 
     /// <summary>POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own).</summary>
     public const string UserAdministrator = "admin/users/{userId}/administrator";
+
+    /// <summary>
+    /// DELETE, administrators, no body: turns the user's authenticator off, deletes the secret and the recovery codes, and closes the
+    /// user's sessions (never one's own: that goes through <see cref="TwoFactorDisable"/> with the password).
+    /// </summary>
+    public const string UserTwoFactor = "admin/users/{userId}/two-factor";
 
     /// <summary>PUT <see cref="SaveRoleRequest"/>, administrators: changes a role; DELETE removes it.</summary>
     public const string Role = "admin/roles/{roleId}";

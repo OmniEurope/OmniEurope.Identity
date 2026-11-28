@@ -29,3 +29,15 @@ project uses Semantic Versioning.
   removes an owner or changes its roles.
 - `OmniResourceGrant.OrganizationId` scopes resource grants to the organization they were made in; they count only
   there and are deleted when the member is removed.
+- A rotated refresh token presented again within `Sessions.ReuseGrace` (20 s by default, at most 2 min) while its
+  successor is unused gets an access token without a new cookie instead of revoking the session
+  (`OmniRefreshToken.ReplacedByTokenId` links a token to its successor); any other reuse still revokes the session.
+- Turning the authenticator on needs the current password (`TwoFactorEnableRequest.CurrentPassword`, failures count
+  toward the lockout); administrators turn off a user's authenticator with `DELETE admin/users/{userId}/two-factor`
+  (`IdentityRoutes.UserTwoFactor`, `IdentityAdminClient.ResetTwoFactorAsync`), which also closes the user's sessions.
+- An authenticator secret the Data Protection key ring cannot decrypt is logged and its codes refused (400) instead of
+  failing the sign-in with 500.
+- Recovery codes have 80 bits (16 characters) and are stored as HMAC-SHA256 over the user and the code, keyed with a
+  per-user key encrypted with Data Protection (`OmniUser.RecoveryCodeKey`), instead of an unsalted SHA-256.
+- Removing a role assignment through `admin/role-assignments` can no longer leave an organization without an owner
+  (409 `last_owner`).

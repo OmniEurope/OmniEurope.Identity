@@ -52,13 +52,14 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task Reusing_a_rotated_cookie_fails_and_revokes_the_whole_session()
+    public async Task Reusing_a_rotated_cookie_after_the_grace_fails_and_revokes_the_whole_session()
     {
         await using var host = await StartAsync();
         var session = await host.SignInAsync("reuse@example.test");
         var rotated = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
         var current = CookieOf(rotated)!.Value;
         var currentAccess = (await ReadAsync<AccessTokenResponse>(rotated)).AccessToken;
+        host.Time.Advance(TimeSpan.FromSeconds(21));
 
         var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
         var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: current, guard: true);
@@ -67,6 +68,58 @@ public sealed class SessionTests
         await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetAsync(IdentityRoutes.Me, currentAccess)).StatusCode);
         Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_second_use_within_the_grace_gets_an_access_token_and_leaves_the_cookie_and_the_session_alone()
+    {
+        await using var host = await StartAsync();
+        var session = await host.SignInAsync("tabs@example.test");
+        var winner = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var successor = CookieOf(winner)!.Value;
+        host.Time.Advance(TimeSpan.FromSeconds(5));
+
+        var late = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var lateAccess = await ReadAsync<AccessTokenResponse>(late);
+        var tokens = await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken));
+        var next = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: successor, guard: true);
+
+        Assert.False(late.Headers.Contains("Set-Cookie"), "a grace answer neither rotates nor clears the cookie");
+        Assert.Equal(2, tokens);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, lateAccess.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.NotNull(CookieOf(next));
+        Assert.Null(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_second_use_after_the_successor_was_used_revokes_the_session_even_within_the_grace()
+    {
+        await using var host = await StartAsync();
+        var session = await host.SignInAsync("copied@example.test");
+        var first = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
+        var second = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: first, guard: true))!.Value;
+
+        var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: second, guard: true);
+
+        await AssertProblemAsync(replay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_zero_grace_revokes_at_the_first_second_use()
+    {
+        await using var host = await StartAsync(new HostSettings { Identity = options => options.Sessions.ReuseGrace = TimeSpan.Zero });
+        var session = await host.SignInAsync("strict@example.test");
+        var successor = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
+
+        var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: successor, guard: true);
+
+        await AssertProblemAsync(replay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
     }
 
     [Fact]

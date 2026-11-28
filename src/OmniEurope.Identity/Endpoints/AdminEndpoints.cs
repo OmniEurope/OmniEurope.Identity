@@ -25,6 +25,8 @@ internal static class AdminEndpoints
         admin.MapDelete(IdentityRoutes.UserAdministrator, (Guid userId, ClaimsPrincipal user, AdminUserService users, CancellationToken cancellationToken) =>
             SetAdministratorAsync(userId, false, user, users, cancellationToken));
         admin.MapPost(IdentityRoutes.UserPasswordReset, SendResetAsync);
+        admin.MapDelete(IdentityRoutes.UserTwoFactor, async (Guid userId, ClaimsPrincipal user, AdminUserService users, CancellationToken cancellationToken) =>
+            ProblemResults.From(await users.ResetTwoFactorAsync(CurrentUser.Id(user), userId, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
         admin.MapGet(IdentityRoutes.Permissions, (IOptions<OmniIdentityOptions> options) =>
             TypedResults.Ok(options.Value.Permissions.Keys.Order(StringComparer.Ordinal).ToList()));
         MapRoles(admin);

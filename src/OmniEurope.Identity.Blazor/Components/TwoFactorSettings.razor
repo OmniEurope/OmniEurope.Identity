@@ -1,4 +1,4 @@
-@* Authenticator section of the profile page: set-up, first code, recovery codes, turning it off. *@
+@* Authenticator section of the profile page: set-up, current password and first code, recovery codes, turning it off. *@
 @inject IdentityApiClient Api
 
 <section aria-labelledby="oe-identity-two-factor" class="oe-identity-two-factor">
@@ -41,8 +41,12 @@
         </dl>
         <EditForm Model="_enable" OnValidSubmit="EnableAsync" FormName="oe-identity-two-factor-enable">
             <p>
+                <label for="oe-identity-two-factor-current-password">Current password</label>
+                <InputText id="oe-identity-two-factor-current-password" type="password" autocomplete="current-password" required @bind-Value="_enable.CurrentPassword" />
+            </p>
+            <p>
                 <label for="oe-identity-two-factor-code">Code</label>
-                <InputText id="oe-identity-two-factor-code" inputmode="numeric" autocomplete="one-time-code" required @bind-Value="_enable.Value" />
+                <InputText id="oe-identity-two-factor-code" inputmode="numeric" autocomplete="one-time-code" required @bind-Value="_enable.Code" />
             </p>
             <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Turn the authenticator on</button></p>
         </EditForm>
@@ -55,7 +59,7 @@
 </section>
 
 @code {
-    private readonly TextModel _enable = new();
+    private readonly EnableModel _enable = new();
     private readonly TextModel _disable = new();
     private TwoFactorSetupResponse? _setup;
     private IReadOnlyList<string>? _recoveryCodes;
@@ -82,9 +86,10 @@
     private async Task EnableAsync()
     {
         _busy = true;
-        var result = await Api.EnableTwoFactorAsync(new TwoFactorEnableRequest(_enable.Value));
+        var result = await Api.EnableTwoFactorAsync(new TwoFactorEnableRequest(_enable.Code, _enable.CurrentPassword));
         _busy = false;
-        _enable.Value = string.Empty;
+        _enable.Code = string.Empty;
+        _enable.CurrentPassword = string.Empty;
         _error = result.ErrorCode;
         if (result.Value is { } codes)
         {
@@ -111,5 +116,12 @@
     private sealed class TextModel
     {
         public string Value { get; set; } = string.Empty;
+    }
+
+    private sealed class EnableModel
+    {
+        public string CurrentPassword { get; set; } = string.Empty;
+
+        public string Code { get; set; } = string.Empty;
     }
 }

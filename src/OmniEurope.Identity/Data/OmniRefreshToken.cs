@@ -1,6 +1,6 @@
 namespace OmniEurope.Identity.Data;
 
-/// <summary>One refresh token of a session, stored only as a hash. Each token is used once.</summary>
+/// <summary>One refresh token of a session, stored only as a hash. Each token is exchanged once.</summary>
 public sealed class OmniRefreshToken
 {
     /// <summary>Row identifier.</summary>
@@ -18,6 +18,12 @@ public sealed class OmniRefreshToken
     /// <summary>Expiry (UTC).</summary>
     public DateTime ExpiresAt { get; set; }
 
-    /// <summary>Date (UTC) the token was exchanged for a new one; a second use revokes the session.</summary>
+    /// <summary>
+    /// Date (UTC) the token was exchanged for a new one. A second use within <see cref="IdentitySessionOptions.ReuseGrace"/>, while the
+    /// successor is still unused, only gets an access token; any other second use revokes the session.
+    /// </summary>
     public DateTime? UsedAt { get; set; }
+
+    /// <summary>Identifier of the token issued in exchange for this one; null while the token is unused.</summary>
+    public Guid? ReplacedByTokenId { get; set; }
 }

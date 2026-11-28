@@ -39,8 +39,14 @@ internal static class SessionEndpoints
             return ProblemResults.From(outcome.Error);
         }
 
-        cookie.Write(context, outcome.Value!);
-        return TypedResults.Ok(new AccessTokenResponse(outcome.Value!.AccessToken, outcome.Value.AccessTokenExpiresAt));
+        // A grace answer (no rotated session) leaves the cookie alone: the request that rotated the token already set the new one.
+        var refresh = outcome.Value!;
+        if (refresh.Rotated is not null)
+        {
+            cookie.Write(context, refresh.Rotated);
+        }
+
+        return TypedResults.Ok(new AccessTokenResponse(refresh.AccessToken, refresh.AccessTokenExpiresAt));
     }
 
     private static async Task<IResult> LogoutAsync(SessionService sessions, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken)

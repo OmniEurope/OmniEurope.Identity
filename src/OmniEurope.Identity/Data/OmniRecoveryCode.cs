@@ -9,7 +9,7 @@ public sealed class OmniRecoveryCode
     /// <summary>Owner of the code.</summary>
     public Guid UserId { get; set; }
 
-    /// <summary>SHA-256 of the normalized code, hexadecimal.</summary>
+    /// <summary>HMAC-SHA256 of the user identifier and the normalized code, keyed with <see cref="OmniUser.RecoveryCodeKey"/>, hexadecimal.</summary>
     public string CodeHash { get; set; } = string.Empty;
 
     /// <summary>Date (UTC) the code was used, null while unused.</summary>

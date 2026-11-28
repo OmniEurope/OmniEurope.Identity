@@ -52,6 +52,15 @@ public sealed class IdentityAdminClient
     public Task<IdentityCallResult> SendPasswordResetAsync(Guid userId, CancellationToken cancellationToken = default) =>
         _transport.SendAsync(IdentityHttpClients.Authorized, HttpMethod.Post, Route(IdentityRoutes.UserPasswordReset, userId), null, cancellationToken);
 
+    /// <summary>
+    /// Turns off the authenticator of a user who lost it: deletes the secret and the recovery codes and closes the user's sessions. The
+    /// server refuses it on one's own account.
+    /// </summary>
+    /// <param name="userId">The account.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task<IdentityCallResult<UserSummary>> ResetTwoFactorAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        _transport.SendAsync<UserSummary>(IdentityHttpClients.Authorized, HttpMethod.Delete, Route(IdentityRoutes.UserTwoFactor, userId), null, cancellationToken);
+
     /// <summary>Permission keys declared by the application.</summary>
     /// <param name="cancellationToken">Cancels the call.</param>
     public Task<IdentityCallResult<List<string>>> ListPermissionsAsync(CancellationToken cancellationToken = default) =>
