@@ -223,6 +223,31 @@ public sealed class OrganizationManagementTests
         Assert.Equal(HttpStatusCode.NoContent, leavesNow.StatusCode);
     }
 
+    [Fact]
+    public async Task An_administrator_cannot_take_the_owner_role_from_the_last_owner_through_the_role_assignments()
+    {
+        await using var host = await StartAsync(Roles());
+        var admin = await host.SignInAdministratorAsync();
+        var owner = await host.SignInAsync("owner@example.test");
+        var bob = await host.SignInAsync("bob@example.test");
+        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var ownerRole = await OwnerRoleAsync(host, admin);
+
+        var lastOwner = await host.SendAsync(
+            HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(owner.UserId, ownerRole.Id, organization.Id), admin.AccessToken);
+        var secondOwner = await host.PostAsync(
+            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), owner.AccessToken);
+        var notLastAnyMore = await host.SendAsync(
+            HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(owner.UserId, ownerRole.Id, organization.Id), admin.AccessToken);
+        var bobIsLast = await host.SendAsync(
+            HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(bob.UserId, ownerRole.Id, organization.Id), admin.AccessToken);
+
+        await AssertProblemAsync(lastOwner, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
+        Assert.Equal(HttpStatusCode.OK, secondOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, notLastAnyMore.StatusCode);
+        await AssertProblemAsync(bobIsLast, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
+    }
+
     private static async Task<RoleSummary> OwnerRoleAsync(IdentityTestHost host, TestSession admin) =>
         (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 

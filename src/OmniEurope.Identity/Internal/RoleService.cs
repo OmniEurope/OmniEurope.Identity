@@ -95,8 +95,31 @@ internal sealed class RoleService(IdentityDb db, IOptions<OmniIdentityOptions> o
             return IdentityErrors.Validation("The assignment is required.");
         }
 
+        if (await RemovesLastOwnerAsync(request, cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.LastOwner;
+        }
+
         await AssignmentQuery(request).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         return null;
+    }
+
+    // An organization keeps at least one owner, whoever removes the role (administrators included).
+    private async Task<bool> RemovesLastOwnerAsync(AssignRoleRequest request, CancellationToken cancellationToken)
+    {
+        if (request.OrganizationId is not { } organizationId
+            || !await db.Roles.AnyAsync(role => role.Id == request.RoleId && role.IsOwnerRole, cancellationToken).ConfigureAwait(false)
+            || !await AssignmentQuery(request).AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        var otherOwner = await db.UserRoles.AsNoTracking()
+            .Where(assignment => assignment.OrganizationId == organizationId
+                && !(assignment.UserId == request.UserId && assignment.RoleId == request.RoleId)
+                && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole))
+            .AnyAsync(cancellationToken).ConfigureAwait(false);
+        return !otherOwner;
     }
 
     private IQueryable<OmniUserRole> AssignmentQuery(AssignRoleRequest request) =>
