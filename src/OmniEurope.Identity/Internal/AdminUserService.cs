@@ -3,8 +3,8 @@ using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Internal;
 
-/// <summary>User administration: list, disable, enable, reset link, administrator flag.</summary>
-internal sealed class AdminUserService(IdentityDb db, SessionService sessions, EmailFlowService emails)
+/// <summary>User administration: list, disable, enable, reset link, administrator flag, authenticator reset.</summary>
+internal sealed class AdminUserService(IdentityDb db, SessionService sessions, EmailFlowService emails, TwoFactorService twoFactor)
 {
     public const int DefaultPageSize = 20;
     public const int MaximumPageSize = 100;
@@ -78,6 +78,28 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
         }
 
         return await emails.SendResetAsync(user, cancellationToken).ConfigureAwait(false) ? null : IdentityErrors.FeatureDisabled;
+    }
+
+    /// <summary>
+    /// Turns the authenticator of a user who lost it off (secret, recovery codes and their key deleted) and closes the user's sessions.
+    /// An administrator turns their own off with their password, like any user.
+    /// </summary>
+    public async Task<Outcome<UserSummary>> ResetTwoFactorAsync(Guid actorId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (actorId == userId)
+        {
+            return IdentityErrors.Validation("Turn your own authenticator off from your account, with your password.");
+        }
+
+        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        if (user is null)
+        {
+            return UserNotFound;
+        }
+
+        await twoFactor.TurnOffAsync(user, cancellationToken).ConfigureAwait(false);
+        await sessions.RevokeAllAsync(user.Id, null, cancellationToken).ConfigureAwait(false);
+        return UserProfiles.ToSummary(user);
     }
 
     private static IdentityError UserNotFound => IdentityErrors.NotFound("No such user.");

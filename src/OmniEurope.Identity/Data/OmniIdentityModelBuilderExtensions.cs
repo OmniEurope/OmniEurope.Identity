@@ -47,6 +47,7 @@ public static class OmniIdentityModelBuilderExtensions
         user.Property(x => x.DisplayName).HasMaxLength(100).IsRequired();
         user.Property(x => x.PasswordHash).HasMaxLength(512);
         user.Property(x => x.TwoFactorSecret).HasMaxLength(1024);
+        user.Property(x => x.RecoveryCodeKey).HasMaxLength(1024);
     }
 
     private static void MapSessions(ModelBuilder modelBuilder, string prefix)
