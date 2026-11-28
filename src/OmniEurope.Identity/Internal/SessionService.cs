@@ -4,7 +4,11 @@ using OmniEurope.Identity.Data;
 
 namespace OmniEurope.Identity.Internal;
 
-/// <summary>Opens, rotates and closes sessions. A refresh token is used once; using it again revokes its whole session.</summary>
+/// <summary>
+/// Opens, rotates and closes sessions. A refresh token is exchanged once. Presented again within
+/// <see cref="IdentitySessionOptions.ReuseGrace"/> while its successor is still unused (two tabs refreshing together, a lost
+/// response), it only gets a new access token; any other second use revokes the whole session.
+/// </summary>
 internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
     public async Task<IssuedSession> OpenAsync(OmniUser user, CancellationToken cancellationToken)
@@ -18,10 +22,12 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             AbsoluteExpiresAt = now + options.Value.Sessions.AbsoluteLifetime,
         };
         db.Sessions.Add(session);
-        return await IssueAsync(user, session, now, cancellationToken).ConfigureAwait(false);
+        var (token, refreshToken) = AddRefreshToken(session, now);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return Issue(user, session.Id, refreshToken, token.ExpiresAt);
     }
 
-    public async Task<Outcome<IssuedSession>> RefreshAsync(string? refreshToken, CancellationToken cancellationToken)
+    public async Task<Outcome<SessionRefresh>> RefreshAsync(string? refreshToken, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(refreshToken))
         {
@@ -39,14 +45,32 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         }
 
         var now = UtcNow();
-        if (found.Token.UsedAt is not null || !await ClaimAsync(found.Token.Id, now, cancellationToken).ConfigureAwait(false))
+        var user = await ActiveUserAsync(found.Session, found.Token, now, cancellationToken).ConfigureAwait(false);
+        if (user is null)
         {
-            // A token already exchanged comes back: it was copied. The whole family is revoked.
             await RevokeSessionAsync(found.Session.Id, cancellationToken).ConfigureAwait(false);
             return IdentityErrors.SessionExpired;
         }
 
-        return await ContinueAsync(found.Session, found.Token, now, cancellationToken).ConfigureAwait(false);
+        if (found.Token.UsedAt is null)
+        {
+            var rotated = await RotateAsync(user, found.Session, found.Token.Id, now, cancellationToken).ConfigureAwait(false);
+            if (rotated is not null)
+            {
+                return new SessionRefresh(rotated.AccessToken, rotated.AccessTokenExpiresAt, rotated);
+            }
+        }
+
+        // The token was exchanged already, by an earlier request or by a concurrent one that won the claim.
+        if (await WithinReuseGraceAsync(found.Token.Id, now, cancellationToken).ConfigureAwait(false))
+        {
+            var (accessToken, accessExpiresAt) = issuer.Issue(user, found.Session.Id);
+            return new SessionRefresh(accessToken, accessExpiresAt, null);
+        }
+
+        // An exchanged token comes back too late or after its successor was used: it was copied. The whole family is revoked.
+        await RevokeSessionAsync(found.Session.Id, cancellationToken).ConfigureAwait(false);
+        return IdentityErrors.SessionExpired;
     }
 
     public async Task CloseAsync(string? refreshToken, CancellationToken cancellationToken)
@@ -80,44 +104,88 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken);
     }
 
-    private async Task<Outcome<IssuedSession>> ContinueAsync(OmniSession session, OmniRefreshToken token, DateTime now, CancellationToken cancellationToken)
+    // The user of an open session whose token has not expired, or null when the session must end.
+    private async Task<OmniUser?> ActiveUserAsync(OmniSession session, OmniRefreshToken token, DateTime now, CancellationToken cancellationToken)
     {
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == session.UserId, cancellationToken).ConfigureAwait(false);
         var active = session.RevokedAt is null && session.AbsoluteExpiresAt > now && token.ExpiresAt > now;
-        if (!active || user is null || user.IsDisabled)
+        if (!active)
         {
-            await RevokeSessionAsync(session.Id, cancellationToken).ConfigureAwait(false);
-            return IdentityErrors.SessionExpired;
+            return null;
         }
 
-        return await IssueAsync(user, session, now, cancellationToken).ConfigureAwait(false);
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == session.UserId, cancellationToken).ConfigureAwait(false);
+        return user is null || user.IsDisabled ? null : user;
+    }
+
+    // The successor is saved before the claim, so a concurrent request that loses the claim finds it and gets the grace answer.
+    private async Task<IssuedSession?> RotateAsync(OmniUser user, OmniSession session, Guid tokenId, DateTime now, CancellationToken cancellationToken)
+    {
+        var (successor, refreshToken) = AddRefreshToken(session, now);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (await ClaimAsync(tokenId, successor.Id, now, cancellationToken).ConfigureAwait(false))
+        {
+            return Issue(user, session.Id, refreshToken, successor.ExpiresAt);
+        }
+
+        // Another request exchanged the token first: this successor was never handed out.
+        db.Detach(successor);
+        await db.RefreshTokens.Where(token => token.Id == successor.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        return null;
     }
 
     // Marks the token used only if nobody did it first, so two concurrent refreshes cannot both rotate it.
-    private async Task<bool> ClaimAsync(Guid tokenId, DateTime now, CancellationToken cancellationToken)
+    private async Task<bool> ClaimAsync(Guid tokenId, Guid successorId, DateTime now, CancellationToken cancellationToken)
     {
         DateTime? usedAt = now;
+        Guid? replacedBy = successorId;
         var claimed = await db.RefreshTokens.Where(token => token.Id == tokenId && token.UsedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, usedAt), cancellationToken).ConfigureAwait(false);
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(token => token.UsedAt, usedAt).SetProperty(token => token.ReplacedByTokenId, replacedBy),
+                cancellationToken)
+            .ConfigureAwait(false);
         return claimed == 1;
     }
 
-    private async Task<IssuedSession> IssueAsync(OmniUser user, OmniSession session, DateTime now, CancellationToken cancellationToken)
+    // True when the exchanged token came back within the grace while its successor is still unused and valid.
+    private async Task<bool> WithinReuseGraceAsync(Guid tokenId, DateTime now, CancellationToken cancellationToken)
+    {
+        var grace = options.Value.Sessions.ReuseGrace;
+        if (grace <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var token = await db.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == tokenId, cancellationToken).ConfigureAwait(false);
+        if (token is not { UsedAt: { } usedAt, ReplacedByTokenId: { } successorId } || now - usedAt > grace)
+        {
+            return false;
+        }
+
+        return await db.RefreshTokens.AsNoTracking()
+            .AnyAsync(candidate => candidate.Id == successorId && candidate.UsedAt == null && candidate.ExpiresAt > now, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private (OmniRefreshToken Token, string RefreshToken) AddRefreshToken(OmniSession session, DateTime now)
     {
         var refreshToken = SecureTokens.Create();
         var idleExpiry = now + options.Value.Sessions.IdleTimeout;
-        var expiresAt = idleExpiry < session.AbsoluteExpiresAt ? idleExpiry : session.AbsoluteExpiresAt;
-        db.RefreshTokens.Add(new OmniRefreshToken
+        var token = new OmniRefreshToken
         {
             Id = Guid.NewGuid(),
             SessionId = session.Id,
             TokenHash = SecureTokens.Hash(refreshToken),
             CreatedAt = now,
-            ExpiresAt = expiresAt,
-        });
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var (accessToken, accessExpiresAt) = issuer.Issue(user, session.Id);
-        return new IssuedSession(accessToken, accessExpiresAt, refreshToken, new DateTimeOffset(expiresAt, TimeSpan.Zero));
+            ExpiresAt = idleExpiry < session.AbsoluteExpiresAt ? idleExpiry : session.AbsoluteExpiresAt,
+        };
+        db.RefreshTokens.Add(token);
+        return (token, refreshToken);
+    }
+
+    private IssuedSession Issue(OmniUser user, Guid sessionId, string refreshToken, DateTime refreshExpiresAt)
+    {
+        var (accessToken, accessExpiresAt) = issuer.Issue(user, sessionId);
+        return new IssuedSession(accessToken, accessExpiresAt, refreshToken, new DateTimeOffset(refreshExpiresAt, TimeSpan.Zero));
     }
 
     private DateTime UtcNow() => time.GetUtcNow().UtcDateTime;

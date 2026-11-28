@@ -89,6 +89,20 @@ public sealed class HostingTests
         Assert.Equal(HttpStatusCode.OK, (await confirmed.GetAsync(IdentityRoutes.Features)).StatusCode);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(121)]
+    public async Task Startup_refuses_a_reuse_grace_below_zero_or_above_two_minutes(int seconds)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = Build(new HostSettings { Identity = options => options.Sessions.ReuseGrace = TimeSpan.FromSeconds(seconds) }, connection, TimeProvider.System, null);
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("Sessions.ReuseGrace", failure.Message, StringComparison.Ordinal);
+        await app.DisposeAsync();
+    }
+
     [Fact]
     public async Task Startup_refuses_an_email_sender_without_a_public_address()
     {
