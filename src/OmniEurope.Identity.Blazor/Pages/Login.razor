@@ -38,7 +38,7 @@
             <p>Enter the code shown by your authenticator application, or one of your recovery codes.</p>
             <p>
                 <label for="oe-identity-code">Code</label>
-                <InputText id="oe-identity-code" inputmode="numeric" autocomplete="one-time-code" required @bind-Value="_second.Code" />
+                <InputText id="oe-identity-code" autocomplete="one-time-code" required @bind-Value="_second.Code" />
             </p>
             <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Continue</button></p>
         </EditForm>
