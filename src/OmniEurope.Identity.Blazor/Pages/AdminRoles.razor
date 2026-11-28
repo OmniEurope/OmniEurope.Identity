@@ -1,5 +1,5 @@
 @page "/admin/roles"
-@attribute [Authorize]
+@attribute [Authorize(Policy = IdentityClientPolicies.Administrator)]
 @inject IdentityAdminClient Admin
 
 <section class="oe-identity oe-identity-admin-roles">

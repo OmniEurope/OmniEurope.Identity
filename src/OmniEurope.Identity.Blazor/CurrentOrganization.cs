@@ -1,8 +1,21 @@
 namespace OmniEurope.Identity.Blazor;
 
-/// <summary>Organization the user works in; sent with every authorized call so the server scopes the data to it.</summary>
-public sealed class CurrentOrganization
+/// <summary>
+/// Organization the user works in; sent with every authorized call so the server scopes the data to it. The selection is
+/// cleared when the session ends, so the next user of the same tab does not inherit it.
+/// </summary>
+public sealed class CurrentOrganization : IDisposable
 {
+    private readonly IdentitySession _session;
+
+    /// <summary>Creates the selection, bound to the session it belongs to.</summary>
+    /// <param name="session">The session; when it ends, the selection is cleared.</param>
+    public CurrentOrganization(IdentitySession session)
+    {
+        _session = session;
+        _session.Changed += ClearWhenSignedOut;
+    }
+
     /// <summary>Selected organization, or null.</summary>
     public Guid? Id { get; private set; }
 
@@ -20,5 +33,16 @@ public sealed class CurrentOrganization
 
         Id = organizationId;
         Changed?.Invoke();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _session.Changed -= ClearWhenSignedOut;
+
+    private void ClearWhenSignedOut()
+    {
+        if (!_session.HasAccessToken)
+        {
+            Select(null);
+        }
     }
 }

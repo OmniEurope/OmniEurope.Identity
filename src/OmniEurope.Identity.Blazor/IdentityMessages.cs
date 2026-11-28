@@ -22,8 +22,9 @@ public static class IdentityMessages
         IdentityErrorCodes.RegistrationClosed => "Account creation is closed.",
         IdentityErrorCodes.ValidationFailed => "A field is missing or malformed.",
         IdentityErrorCodes.FeatureDisabled => "This feature is turned off.",
-        "http_403" => "You do not have access to this action.",
-        "http_429" => "Too many requests. Wait a moment and try again.",
+        IdentityErrorCodes.Forbidden or "http_403" => "You do not have access to this action.",
+        IdentityErrorCodes.NotFound => "This item does not exist or is not visible to you.",
+        IdentityErrorCodes.TooManyRequests or "http_429" => "Too many requests. Wait a moment and try again.",
         _ => "The request failed. Try again.",
     };
 }

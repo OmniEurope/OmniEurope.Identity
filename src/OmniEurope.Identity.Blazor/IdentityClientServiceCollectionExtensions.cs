@@ -28,7 +28,9 @@ public static class IdentityClientServiceCollectionExtensions
         services.TryAddScoped<IdentityAdminClient>();
         services.TryAddScoped<IdentityOrganizationClient>();
         services.TryAddScoped<AuthenticationStateProvider, IdentityAuthenticationStateProvider>();
-        services.AddAuthorizationCore();
+        services.AddAuthorizationCore(authorization => authorization.AddPolicy(
+            IdentityClientPolicies.Administrator,
+            policy => policy.RequireClaim(IdentityClientPolicies.ClaimType, IdentityClientPolicies.AdministratorClaimValue)));
         services.AddCascadingAuthenticationState();
         services.AddTransient<BrowserCredentialsHandler>();
         services.AddTransient<IdentityBearerHandler>();
