@@ -1,0 +1,184 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using OmniEurope.Identity.Contracts;
+using OmniEurope.Identity.Data;
+using OmniEurope.Identity.Internal;
+using OmniEurope.Identity.Tests.Infrastructure;
+using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
+
+namespace OmniEurope.Identity.Tests;
+
+public sealed class HostingTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("only-31-bytes-long-signing-key!")]
+    public async Task Startup_refuses_a_missing_or_short_signing_key(string? key)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = Build(new HostSettings { Identity = options => options.Jwt.SigningKey = key }, connection, TimeProvider.System, null);
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("Jwt.SigningKey", failure.Message, StringComparison.Ordinal);
+        await app.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Startup_refuses_required_confirmation_without_an_email_sender()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = Build(new HostSettings { Identity = options => options.Email.ConfirmationMode = EmailConfirmationMode.Required }, connection, TimeProvider.System, null);
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("IIdentityEmailSender", failure.Message, StringComparison.Ordinal);
+        await app.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Startup_refuses_an_email_sender_without_a_public_address()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = Build(new HostSettings { Identity = options => options.Email.PublicBaseUrl = null }, connection, TimeProvider.System, new FakeEmailSender());
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("PublicBaseUrl", failure.Message, StringComparison.Ordinal);
+        await app.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_legacy_hash_signs_in_and_is_replaced_by_the_default_format()
+    {
+        var userId = Guid.NewGuid();
+        await using var host = await StartAsync(new HostSettings
+        {
+            Services = services => services.AddSingleton<IIdentityPasswordHasher, LegacyPrefixHasher>(),
+            Seed = async db =>
+            {
+                db.Add(new OmniUser
+                {
+                    Id = userId, Email = "old@example.test", NormalizedEmail = "OLD@EXAMPLE.TEST", DisplayName = "Old",
+                    PasswordHash = LegacyPrefixHasher.Prefix + Password, CreatedAt = DateTime.UtcNow,
+                });
+                await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            },
+        });
+
+        var first = await host.LoginAsync("old@example.test");
+        var hash = await host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == userId).Select(user => user.PasswordHash).SingleAsync(TestContext.Current.CancellationToken));
+        var second = await host.LoginAsync("old@example.test");
+        var wrong = await host.LoginAsync("old@example.test", "legacy:" + Password);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.False(hash!.StartsWith(LegacyPrefixHasher.Prefix, StringComparison.Ordinal));
+        Assert.Equal(PasswordVerificationResult.Success, new IdentityPasswordHasher().VerifyHashedPassword(hash, Password));
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+    }
+
+    [Fact]
+    public async Task Passwords_are_stored_hashed()
+    {
+        await using var host = await StartAsync();
+        await host.RegisterAsync("hashed@example.test");
+
+        var hash = await host.WithDbAsync(db => db.Set<OmniUser>().Select(user => user.PasswordHash).SingleAsync(TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(Password, hash!, StringComparison.Ordinal);
+        Assert.Equal(PasswordVerificationResult.Success, new IdentityPasswordHasher().VerifyHashedPassword(hash!, Password));
+    }
+
+    [Fact]
+    public async Task Rate_limiting_answers_429_past_the_limit_per_endpoint()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            Identity = options =>
+            {
+                options.RateLimiting.Enabled = true;
+                options.RateLimiting.PermitLimit = 2;
+                options.RateLimiting.Window = TimeSpan.FromMinutes(10);
+            },
+        });
+
+        var first = await host.LoginAsync("limited@example.test");
+        var second = await host.LoginAsync("limited@example.test");
+        var third = await host.LoginAsync("limited@example.test");
+        var otherEndpoint = await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest("limited@example.test"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
+        await AssertProblemAsync(third, HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests);
+        Assert.Equal(HttpStatusCode.Accepted, otherEndpoint.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_cleanup_deletes_ended_sessions_and_keeps_active_ones()
+    {
+        await using var host = await StartAsync();
+        var gone = await host.SignInAsync("gone@example.test");
+        await host.SendAsync(HttpMethod.Post, IdentityRoutes.Logout, cookie: gone.Cookie, guard: true);
+        host.Time.Advance(TimeSpan.FromDays(8));
+        var active = await host.SignInAsync("active@example.test");
+
+        int deleted;
+        await using (var scope = host.App.Services.CreateAsyncScope())
+        {
+            deleted = await scope.ServiceProvider.GetRequiredService<SessionCleaner>().CleanAsync(TestContext.Current.CancellationToken);
+        }
+
+        var sessions = await host.WithDbAsync(db => db.Set<OmniSession>().ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(2, deleted);
+        Assert.Equal(active.UserId, Assert.Single(sessions).UserId);
+        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: active.Cookie, guard: true)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_ready_made_context_maps_prefixed_tables_and_serves_the_api()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(DateTimeOffset.UtcNow));
+        builder.Services.AddOmniIdentity(db => db.UseSqlite(connection), options =>
+        {
+            options.Jwt.SigningKey = SigningKey;
+            options.TablePrefix = "auth_";
+            options.Sessions.CleanupEnabled = false;
+        });
+        await using var app = builder.Build();
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OmniIdentityDbContext>();
+            await db.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("auth_users", db.Model.FindEntityType(typeof(OmniUser))!.GetTableName());
+        }
+
+        app.MapOmniIdentity("/identity");
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        var client = app.GetTestClient();
+
+        var register = await client.PostAsJsonAsync("/identity/register", new RegisterRequest("ready@example.test", Password, "Ready"), TestContext.Current.CancellationToken);
+        var login = await client.PostAsJsonAsync("/identity/login", new LoginRequest("ready@example.test", Password), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal("/identity/session", CookieOf(login)!.Attributes["path"]);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+}
