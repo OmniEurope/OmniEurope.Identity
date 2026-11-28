@@ -41,14 +41,16 @@ public static class DemoEndpoints
         // One note, checked on the resource itself: a grant on this note opens it without any role.
         app.MapGet("/api/notes/{id:guid}", async (Guid id, ClaimsPrincipal user, IAuthorizationService authorization, DemoDbContext db) =>
             {
-                var allowed = await authorization.AuthorizeAsync(user, new IdentityResource("note", id.ToString()), new IdentityPermissionRequirement(DemoPermissions.Read));
-                if (!allowed.Succeeded)
+                // The note's organization travels with the resource, so a note of another organization is refused.
+                var note = await db.Notes.FirstOrDefaultAsync(candidate => candidate.Id == id);
+                if (note is null)
                 {
-                    return Results.Forbid();
+                    return Results.NotFound();
                 }
 
-                var note = await db.Notes.FirstOrDefaultAsync(candidate => candidate.Id == id);
-                return note is null ? Results.NotFound() : Results.Ok(new NoteView(note.Id, note.Title));
+                var resource = new IdentityResource("note", id.ToString(), note.OrganizationId);
+                var allowed = await authorization.AuthorizeAsync(user, resource, new IdentityPermissionRequirement(DemoPermissions.Read));
+                return allowed.Succeeded ? Results.Ok(new NoteView(note.Id, note.Title)) : Results.Forbid();
             })
             .RequireAuthorization(OmniIdentityDefaults.SignedInPolicy);
 

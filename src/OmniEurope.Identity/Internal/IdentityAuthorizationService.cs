@@ -37,6 +37,12 @@ internal sealed class IdentityAuthorizationService(IdentityDb db, IOptions<OmniI
             return false;
         }
 
+        // A resource of one organization is never reachable from another organization's scope, nor from no scope at all.
+        if (resource?.OrganizationId is { } owner && owner != scope)
+        {
+            return false;
+        }
+
         return await ModeGrantsAsync(userId, permission, scope, resource, cancellationToken).ConfigureAwait(false);
     }
 
@@ -59,10 +65,12 @@ internal sealed class IdentityAuthorizationService(IdentityDb db, IOptions<OmniI
             return true;
         }
 
+        // Grants made in the given organization, or application-wide grants when there is none, exactly like roles.
         return mode == IdentityAuthorizationMode.ResourcePermissions
             && resource is not null
             && await db.ResourceGrants.AsNoTracking().AnyAsync(
-                grant => grant.UserId == userId && grant.Permission == permission && grant.ResourceType == resource.Type && grant.ResourceId == resource.Id,
+                grant => grant.UserId == userId && grant.OrganizationId == organizationId && grant.Permission == permission
+                    && grant.ResourceType == resource.Type && grant.ResourceId == resource.Id,
                 cancellationToken).ConfigureAwait(false);
     }
 

@@ -28,6 +28,21 @@ public static class TestAppEndpoints
             })
             .RequireAuthorization(OmniIdentityDefaults.SignedInPolicy);
 
+        // One project checked on the resource with its organization, the way an application names who owns a resource.
+        app.MapGet("/app/org-projects/{id}", async (string id, ClaimsPrincipal user, IAuthorizationService authorization, TestDbContext db) =>
+            {
+                var project = await db.Projects.FirstOrDefaultAsync(candidate => candidate.Id == id);
+                if (project is null)
+                {
+                    return Results.NotFound();
+                }
+
+                var resource = new IdentityResource("project", id, project.OrganizationId);
+                var result = await authorization.AuthorizeAsync(user, resource, new IdentityPermissionRequirement(ProjectRead));
+                return result.Succeeded ? Results.Ok(project.Name) : Results.Forbid();
+            })
+            .RequireAuthorization(OmniIdentityDefaults.SignedInPolicy);
+
         app.MapGet("/app/current-organization", (ICurrentOrganization organization) => Results.Ok(organization.Id?.ToString() ?? "none"))
             .RequireAuthorization(OmniIdentityDefaults.SignedInPolicy);
     }

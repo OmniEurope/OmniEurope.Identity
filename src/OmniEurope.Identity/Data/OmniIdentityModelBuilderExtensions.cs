@@ -129,8 +129,9 @@ public static class OmniIdentityModelBuilderExtensions
         grant.Property(x => x.ResourceType).HasMaxLength(100).IsRequired();
         grant.Property(x => x.ResourceId).HasMaxLength(200).IsRequired();
         grant.Property(x => x.Permission).HasMaxLength(200).IsRequired();
-        grant.HasIndex(x => new { x.UserId, x.ResourceType, x.ResourceId, x.Permission }).IsUnique();
+        grant.HasIndex(x => new { x.UserId, x.OrganizationId, x.ResourceType, x.ResourceId, x.Permission }).IsUnique();
         grant.HasOne<OmniUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        grant.HasOne<OmniOrganization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Dates are written in UTC; reading them back marks them UTC so every provider round-trips the same value.

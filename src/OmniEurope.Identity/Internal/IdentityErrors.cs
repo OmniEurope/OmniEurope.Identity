@@ -46,6 +46,9 @@ internal static class IdentityErrors
     public static IdentityError TooManyRequests { get; } =
         new(StatusCodes.Status429TooManyRequests, IdentityErrorCodes.TooManyRequests, "Too many requests: wait before trying again.");
 
+    public static IdentityError LastOwner { get; } =
+        new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastOwner, "The organization must keep at least one owner.");
+
     public static IdentityError WeakPassword(string title) => new(StatusCodes.Status400BadRequest, IdentityErrorCodes.WeakPassword, title);
 
     public static IdentityError Validation(string title) => new(StatusCodes.Status400BadRequest, IdentityErrorCodes.ValidationFailed, title);
