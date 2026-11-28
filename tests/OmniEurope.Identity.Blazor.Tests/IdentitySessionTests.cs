@@ -30,6 +30,28 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
+    public async Task A_renewal_answered_after_a_sign_out_does_not_sign_the_user_back_in()
+    {
+        var release = new TaskCompletionSource();
+        var clock = ClientHarness.NewClock();
+        var server = new FakeIdentityServer(async (_, _) =>
+        {
+            await release.Task;
+            return FakeIdentityServer.Json(new AccessTokenResponse(FirstToken, clock.GetUtcNow().AddMinutes(15)));
+        });
+        using var harness = new ClientHarness(server, clock);
+
+        var pending = harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        harness.Session.SignedOut();
+        release.SetResult();
+        var token = await pending;
+
+        Assert.Null(token);
+        Assert.False(harness.Session.HasAccessToken);
+    }
+
+    [Fact]
     public async Task Renewal_sends_the_session_guard_header_and_no_bearer()
     {
         using var harness = HarnessAnswering(FirstToken);

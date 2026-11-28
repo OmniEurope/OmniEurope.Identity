@@ -26,14 +26,24 @@
         </AuthorizeView>
     </nav>
 </header>
+@if (_signOutNotConfirmed)
+{
+    <p role="alert">
+        The server did not confirm the sign-out: the session may come back when this page is reloaded.
+        <button type="button" @onclick="SignOutAsync">Try again</button>
+    </p>
+}
 <main>
     @Body
 </main>
 
 @code {
+    private bool _signOutNotConfirmed;
+
     private async Task SignOutAsync()
     {
-        await Api.LogoutAsync();
+        // The access token is forgotten whatever the answer; only a confirmed sign-out also closes the session cookie.
+        _signOutNotConfirmed = !(await Api.LogoutAsync()).Succeeded;
         Navigation.NavigateTo(IdentityPagePaths.Login);
     }
 }

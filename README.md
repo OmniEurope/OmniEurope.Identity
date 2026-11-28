@@ -225,7 +225,13 @@ builder.Services.AddHttpClient("Api", client => client.BaseAddress = new Uri("ht
 
 `IdentityApiClient` (account), `IdentityAdminClient` (administration) and `IdentityOrganizationClient`
 (organizations) return an `IdentityCallResult` with the HTTP status and the error code of the problem details;
-`IdentityMessages.Describe` turns a code into an English sentence.
+`IdentityMessages.Describe` turns a code into an English sentence. A server that cannot be reached gives the
+`unreachable` code (and an anonymous authentication state) instead of an exception.
+
+`IdentityApiClient.LogoutAsync` forgets the access token whatever the server answers, and a renewal still in flight
+cannot sign the user back in. Only a successful answer closes the session cookie, though: when it fails, reloading
+the page renews the session from the cookie. Check the result and tell the user, as the demo layout does, so a shared
+computer is not left signed in.
 
 ### Pages
 

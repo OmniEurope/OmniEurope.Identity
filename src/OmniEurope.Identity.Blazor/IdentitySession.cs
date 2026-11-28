@@ -24,6 +24,9 @@ public sealed class IdentitySession : IDisposable
     private DateTimeOffset _expiresAt;
     private bool _signedOut;
 
+    // Incremented at each sign-out, so a renewal that was already in flight cannot sign the user back in when it answers.
+    private int _signOutCount;
+
     /// <summary>Creates the session.</summary>
     /// <param name="httpClientFactory">Factory of the <see cref="IdentityHttpClients.Session"/> client.</param>
     /// <param name="options">Client settings.</param>
@@ -102,6 +105,7 @@ public sealed class IdentitySession : IDisposable
         {
             _accessToken = null;
             _signedOut = true;
+            _signOutCount++;
             _renewalTimer?.Dispose();
             _renewalTimer = null;
         }
@@ -140,6 +144,12 @@ public sealed class IdentitySession : IDisposable
 
     private async Task<bool> RequestRenewalAsync()
     {
+        int signOutsBefore;
+        lock (_gate)
+        {
+            signOutsBefore = _signOutCount;
+        }
+
         var client = _httpClientFactory.CreateClient(IdentityHttpClients.Session);
         using var request = new HttpRequestMessage(HttpMethod.Post, _options.RouteUri(IdentityRoutes.Refresh));
         request.Headers.Add(IdentityRoutes.SessionGuardHeader, "1");
@@ -165,7 +175,17 @@ public sealed class IdentitySession : IDisposable
         var token = await response.Content.ReadFromJsonAsync<AccessTokenResponse>().ConfigureAwait(false)
             ?? throw new InvalidOperationException("The renewal answered no access token.");
         var wasSignedIn = HasAccessToken;
-        Store(token.AccessToken, token.ExpiresAt);
+        lock (_gate)
+        {
+            if (_signOutCount != signOutsBefore)
+            {
+                // Signed out while this renewal was in flight: its token is dropped.
+                return false;
+            }
+
+            Store(token.AccessToken, token.ExpiresAt);
+        }
+
         if (!wasSignedIn)
         {
             Changed?.Invoke();

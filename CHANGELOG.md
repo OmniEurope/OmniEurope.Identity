@@ -61,3 +61,5 @@ project uses Semantic Versioning.
   or code. A right current password (password change, authenticator on or off) now also resets the failure counter.
 - Client: a server that cannot be reached gives the `unreachable` result code and an anonymous authentication state
   instead of an unhandled exception.
+- Client: a renewal answered after a sign-out no longer signs the user back in; the demo layout says when the server
+  did not confirm a sign-out and offers to try again.
