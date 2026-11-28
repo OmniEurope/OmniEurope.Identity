@@ -66,8 +66,32 @@ public static class IdentityRoutes
     /// <summary>POST <see cref="AssignRoleRequest"/>; DELETE with the same body removes it.</summary>
     public const string RoleAssignments = "admin/role-assignments";
 
-    /// <summary>POST <see cref="ResourcePermissionGrant"/>; DELETE with the same body removes it.</summary>
+    /// <summary>POST <see cref="ResourcePermissionGrant"/>; DELETE with the same body removes it; GET with the query userId lists the grants of a user.</summary>
     public const string ResourcePermissions = "admin/resource-permissions";
+
+    /// <summary>GET, administrators: declared permission keys, to build a role editor.</summary>
+    public const string Permissions = "admin/permissions";
+
+    /// <summary>POST, administrators, no body: disables the account and closes its sessions.</summary>
+    public const string UserDisable = "admin/users/{userId}/disable";
+
+    /// <summary>POST, administrators, no body: enables the account again.</summary>
+    public const string UserEnable = "admin/users/{userId}/enable";
+
+    /// <summary>POST, administrators, no body: sends a password reset link to the user.</summary>
+    public const string UserPasswordReset = "admin/users/{userId}/password-reset";
+
+    /// <summary>POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own).</summary>
+    public const string UserAdministrator = "admin/users/{userId}/administrator";
+
+    /// <summary>PUT <see cref="SaveRoleRequest"/>, administrators: changes a role; DELETE removes it.</summary>
+    public const string Role = "admin/roles/{roleId}";
+
+    /// <summary>GET, members: <see cref="OrganizationMemberSummary"/> list; POST <see cref="AddOrganizationMemberRequest"/>, organization managers.</summary>
+    public const string OrganizationMembers = "organizations/{organizationId}/members";
+
+    /// <summary>DELETE, organization managers: removes a member and the roles held in the organization.</summary>
+    public const string OrganizationMember = "organizations/{organizationId}/members/{userId}";
 
     /// <summary>Request header that names the organization a request works in.</summary>
     public const string OrganizationHeader = "X-Organization-Id";

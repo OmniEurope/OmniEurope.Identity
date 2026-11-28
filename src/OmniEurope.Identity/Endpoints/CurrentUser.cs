@@ -1,0 +1,10 @@
+using System.Security.Claims;
+
+namespace OmniEurope.Identity.Endpoints;
+
+/// <summary>The user of an endpoint protected by the signed-in policy.</summary>
+internal static class CurrentUser
+{
+    public static Guid Id(ClaimsPrincipal principal) =>
+        principal.GetIdentityUserId() ?? throw new InvalidOperationException("The endpoint requires a signed-in user.");
+}
