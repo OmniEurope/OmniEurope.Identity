@@ -30,9 +30,11 @@ Version 1.0.0 is in development and not published yet.
   account still enabled.
 - **Lockout** after repeated failed sign-ins, and built-in rate limiting (per address, per /64 network for IPv6) on
   the sign-in, two-factor, registration and reset routes. An unknown address goes through the same password hashing
-  as a known one.
+  as a known one. Failures are counted and the lock decided by conditional updates on the account row, so parallel
+  attempts get no more tries than the limit, and a lock written by a parallel attempt refuses the right password too.
 - **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
-  an expiry. Asking for a link never reveals whether an account exists.
+  an expiry. Asking for a link never reveals whether an account exists, and neither does registering while e-mail
+  confirmation is required (see Registration).
 - **Two-factor sign-in** with an authenticator application (TOTP, RFC 6238), optional per user, with single-use
   recovery codes stored as keyed hashes. A code is refused when it was already used in its time step.
 - **Organizations**: the organization a request works in is sent in a header and checked against the user's
@@ -68,6 +70,15 @@ app.MapGet("/projects", ListProjects).RequireIdentityPermission("project.read");
 The host refuses to start when the signing key is missing or shorter than 32 bytes, when e-mail confirmation is
 `Required` without an `IIdentityEmailSender`, when a sender is registered without `Email.PublicBaseUrl`, or when
 `BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required.
+
+`POST register` answers depend on e-mail confirmation:
+
+- **Confirmation required** (`Email.ConfirmationMode` `Required`, or `Automatic` with a sender): `202 Accepted` with no
+  body, the same for a new address and for an address that already has an account. A new address gets its account and
+  the confirmation link. A known address changes nothing: the owner of an enabled account receives a password reset
+  link instead (which also confirms the address, so the owner of the mailbox takes back an account someone else opened
+  with it), and a disabled account receives nothing. The `Register` page then only says to check the mailbox.
+- **Confirmation not required**: `201 Created` with the profile, or `409 email_taken` for a known address.
 
 ### Bootstrap administrators
 
@@ -244,7 +255,11 @@ dress them. Their texts are in English.
   address, and the answer tells whether the address has an account. Invitations accepted by the invited user are not
   in 1.0.
 - E-mails are sent during the request through `IIdentityEmailSender`: a slow or failing mail service makes the reset
-  and confirmation answers slower or failing for existing accounts only. Queue the mail in the sender to avoid it.
+  and confirmation answers slower or failing for existing accounts only, and the registration answer different in time
+  for a new and a known address. Queue the mail in the sender to avoid it.
+- Without required e-mail confirmation, registration tells whether an address has an account (`email_taken`).
+- Registering a known address sends its owner a password reset link: the volume is bounded by the rate limit of the
+  registration route.
 - `locked_out` is answered only for an existing account.
 - The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation, obtain one more
   access token (never a new session).

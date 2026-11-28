@@ -53,3 +53,11 @@ project uses Semantic Versioning.
 - Rate limiting counts an IPv6 client by its /64 network.
 - Sign-in bounds the address length, a member holds at most 50 roles, and the timing dummy hash comes from the
   configured password hasher.
+- While e-mail confirmation is required, `POST register` answers `202 Accepted` with no body for a new and for a known
+  address alike; a known enabled account gets a password reset link instead of a new account, a disabled one nothing.
+  Without required confirmation the answers stay `201` and `409 email_taken`.
+- Lockout counts failures and decides the lock with conditional updates on the account row: parallel attempts get no
+  more tries than `Lockout.MaxFailedAttempts`, and a lock written after the account was loaded refuses a right password
+  or code. A right current password (password change, authenticator on or off) now also resets the failure counter.
+- Client: a server that cannot be reached gives the `unreachable` result code and an anonymous authentication state
+  instead of an unhandled exception.
