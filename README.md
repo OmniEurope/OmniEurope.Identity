@@ -72,6 +72,12 @@ Passwords are hashed with the ASP.NET Core PBKDF2 hasher behind `IIdentityPasswo
 scheme, register an implementation that checks the old hashes and answers `SuccessRehashNeeded`: the password is
 hashed again with the default format at the next sign-in.
 
+### Two-factor secrets
+
+Authenticator secrets are encrypted with ASP.NET Core Data Protection. Persist the key ring (for example
+`AddDataProtection().PersistKeysToDbContext<...>()` or a shared directory) so the secrets stay readable after a
+restart and on every instance.
+
 ### Behind a reverse proxy
 
 Rate limiting is per remote address: configure the forwarded headers middleware so the address is the client's.
