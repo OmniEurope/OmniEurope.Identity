@@ -63,3 +63,15 @@ project uses Semantic Versioning.
   instead of an unhandled exception.
 - Client: a renewal answered after a sign-out no longer signs the user back in; the demo layout says when the server
   did not confirm a sign-out and offers to try again.
+- Confirming an address needs the password of the account (`ConfirmEmailRequest.Password`, under the lockout; a wrong
+  one answers 400 `invalid_credentials` and keeps the link usable), so an account someone opened with another
+  person's address is not confirmed or promoted to bootstrap administrator by the owner of the mailbox. The
+  `ConfirmEmail` page asks for the password.
+- With required confirmation, an account whose address is not confirmed cannot be added to an organization and is
+  answered as an unknown address (404 `not_found`).
+- A rotated refresh token presented again within the reuse grace after a lost response gets a new refresh token in the
+  cookie that replaces the unused successor, instead of an access token alone; a request concurrent with the exchange
+  still gets only the access token.
+- Member changes of one organization are serialized by a transaction that first writes the organization row, so two
+  owners removing or demoting each other at once cannot leave it without an owner.
+- A password change or reset ends the sign-ins waiting for their second step.

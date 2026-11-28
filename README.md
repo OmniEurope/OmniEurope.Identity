@@ -84,6 +84,10 @@ The host refuses to start when the signing key is missing or shorter than 32 byt
 
 An address listed in `BootstrapAdministrators` becomes administrator once its account exists and the address is
 confirmed (confirmation link or password reset link), checked at confirmation, password reset, sign-in and startup.
+The confirmation link needs the password of the account too (`ConfirmEmailRequest.Password`, checked under the
+lockout; a wrong one answers 400 `invalid_credentials` and leaves the link usable): someone who registered another
+person's address with their own password cannot have it confirmed, or promoted, by the owner of the mailbox clicking
+the link. That owner takes the account over with a password reset instead.
 Each account is promoted at most once (`OmniUser.BootstrapAppliedAt`): an administrator flag removed later stays
 removed. Because whoever registers an address first owns the account, the list needs either required confirmation
 (an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
@@ -101,9 +105,12 @@ host starts, because startup creates the organization owner role and applies the
 - The refresh token (32 random bytes, stored only as a SHA-256 hash) travels in an HttpOnly, Secure, SameSite=Strict
   cookie whose path is `{prefix}/session`. Each refresh rotates it. A rotated token presented again within
   `Sessions.ReuseGrace` (20 seconds by default, zero to two minutes, zero turns it off) while its successor is still
-  unused gets a new access token for the same session, with no new refresh token and no change to the cookie: two tabs
-  refreshing together, or a response lost on the network, do not sign the user out. Any other second use (later, or
-  after the successor was used) revokes the whole session. Sessions have an idle timeout (14 days) and an absolute
+  unused gets a new access token for the same session. After a lost response it also gets a new refresh token in the
+  cookie, which replaces the unused successor (presenting that successor later revokes the session); a request that ran
+  at the same moment as the exchange only gets the access token and leaves the cookie to the winner. Two tabs
+  refreshing together, or a response lost on the network, do not sign the user out, and the session never holds more
+  than one live refresh token. Any other second use (later, or after the successor was used) revokes the whole
+  session. Sessions have an idle timeout (14 days) and an absolute
   lifetime (30 days).
 - `session/refresh` and `session/logout` require the `X-Identity-Session` header, which forces a CORS preflight.
 - Every authenticated request checks that the session is still open and the user enabled, so logout, password reset
@@ -146,6 +153,15 @@ removing one) needs an administrator, or in that organization:
 - assigning only roles whose permissions are all among the permissions of the roles the caller holds there. An owner
   holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
 - holding the owner role to assign the owner role, or to remove an owner or change its roles.
+
+When e-mail confirmation is required, an account whose address is not confirmed is answered as an unknown address
+(404 `not_found`): an address nobody proved cannot join an organization. Without required confirmation an owner adds
+any account, so the address it was registered with proves nothing.
+
+The member changes of one organization run one after the other: each runs in a transaction that first writes the
+organization row, so two owners removing or demoting each other at the same moment cannot both succeed. Under an
+execution strategy that retries (for example `EnableRetryOnFailure`), a retry after a transient error runs the change
+again with the same context.
 
 No change may leave an organization without an owner (409 `last_owner`), administrators included, whether it goes
 through the member routes or through `admin/role-assignments`.
@@ -267,8 +283,12 @@ dress them. Their texts are in English.
 - Registering a known address sends its owner a password reset link: the volume is bounded by the rate limit of the
   registration route.
 - `locked_out` is answered only for an existing account.
-- The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation, obtain one more
-  access token (never a new session).
+- The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation while the
+  successor is unused, obtain access tokens and a refresh token until the browser refreshes next: that refresh presents
+  the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
+  second use.
+- The serialization of member changes is proven on SQLite only; on other providers it relies on the row lock taken by
+  the first update of the transaction.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
   them.
 
