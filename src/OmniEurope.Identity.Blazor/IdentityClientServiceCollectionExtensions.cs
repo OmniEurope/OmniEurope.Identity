@@ -23,6 +23,8 @@ public static class IdentityClientServiceCollectionExtensions
         services.TryAddSingleton<IdentitySession>();
         services.TryAddSingleton<CurrentOrganization>();
         services.TryAddScoped<IdentityApiClient>();
+        services.TryAddScoped<IdentityAdminClient>();
+        services.TryAddScoped<IdentityOrganizationClient>();
         services.TryAddScoped<AuthenticationStateProvider, IdentityAuthenticationStateProvider>();
         services.AddAuthorizationCore();
         services.AddCascadingAuthenticationState();

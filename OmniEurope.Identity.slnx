@@ -5,6 +5,7 @@
     <Project Path="src/OmniEurope.Identity.Blazor/OmniEurope.Identity.Blazor.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/OmniEurope.Identity.Demo/OmniEurope.Identity.Demo.csproj" />
     <Project Path="samples/OmniEurope.Identity.Demo.Client/OmniEurope.Identity.Demo.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
