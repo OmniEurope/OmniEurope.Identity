@@ -48,7 +48,8 @@ public sealed class IdentityTestHost : IAsyncDisposable
     public static async Task<IdentityTestHost> StartAsync(HostSettings? settings = null)
     {
         settings ??= new HostSettings();
-        var connection = new SqliteConnection("Data Source=:memory:");
+        // A shared in-memory database lives while one connection to it stays open: this one, closed when the host is disposed.
+        var connection = new SqliteConnection(settings.ConnectionPerContext ? $"Data Source=identity-{Guid.NewGuid():N};Mode=Memory;Cache=Shared" : "Data Source=:memory:");
         await connection.OpenAsync();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.Zero));
         var email = settings.WithEmailSender ? new FakeEmailSender() : null;
@@ -77,7 +78,17 @@ public sealed class IdentityTestHost : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(time);
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        builder.Services.AddDbContext<TestDbContext>(options => options.UseSqlite(connection));
+        builder.Services.AddDbContext<TestDbContext>(options =>
+        {
+            if (settings.ConnectionPerContext)
+            {
+                options.UseSqlite(connection.ConnectionString);
+            }
+            else
+            {
+                options.UseSqlite(connection);
+            }
+        });
         if (email is not null)
         {
             builder.Services.AddSingleton<IIdentityEmailSender>(email);
@@ -140,11 +151,26 @@ public sealed class IdentityTestHost : IAsyncDisposable
     public Task<HttpResponseMessage> GetAsync(string path, string? accessToken = null, Guid? organization = null) =>
         SendAsync(HttpMethod.Get, path, null, accessToken, organization: organization);
 
+    /// <summary>
+    /// Registers a new address. When confirmation is required the server answers 202 with no body (whether the address is new or not), so
+    /// the profile of the created account is then built from the database by the server's own profile code.
+    /// </summary>
     public async Task<UserProfile> RegisterAsync(string email, string password = Password, string displayName = "Test User")
     {
         var response = await PostAsync(IdentityRoutes.Register, new RegisterRequest(email, password, displayName));
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<UserProfile>(Json, TestContext.Current.CancellationToken))!;
+        await using var scope = App.Services.CreateAsyncScope();
+        if (!scope.ServiceProvider.GetRequiredService<Internal.IdentityFeatureState>().EmailConfirmationRequired)
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<UserProfile>(Json, TestContext.Current.CancellationToken))!;
+        }
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        var normalized = Internal.InputRules.NormalizeEmail(email);
+        var user = await scope.ServiceProvider.GetRequiredService<TestDbContext>().Set<Data.OmniUser>().AsNoTracking()
+            .SingleAsync(candidate => candidate.NormalizedEmail == normalized, TestContext.Current.CancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<Internal.UserProfiles>().ToProfileAsync(user, TestContext.Current.CancellationToken);
     }
 
     public Task<HttpResponseMessage> LoginAsync(string email, string password = Password) =>

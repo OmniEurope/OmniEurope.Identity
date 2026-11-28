@@ -10,6 +10,12 @@ public sealed class HostSettings
 
     public bool WithEmailSender { get; init; }
 
+    /// <summary>
+    /// Gives every database context its own connection to a shared in-memory database, so parallel requests really run side by side
+    /// (one shared connection cannot be used by two requests at once).
+    /// </summary>
+    public bool ConnectionPerContext { get; init; }
+
     /// <summary>Runs before <c>AddOmniIdentity</c>, so a registration here wins over the package default.</summary>
     public Action<IServiceCollection>? Services { get; init; }
 

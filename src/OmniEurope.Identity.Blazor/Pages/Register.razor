@@ -10,7 +10,11 @@
     }
     else if (_created)
     {
-        @if (_features?.EmailConfirmationRequired == true)
+        @if (_awaitingEmail)
+        {
+            <p role="status">Check your e-mail: open the link we sent to finish.</p>
+        }
+        else if (_features?.EmailConfirmationRequired == true)
         {
             <p role="status">Your account is created. Open the link sent to your e-mail address to confirm it, then sign in.</p>
         }
@@ -56,6 +60,7 @@
     private string? _error;
     private bool _busy;
     private bool _created;
+    private bool _awaitingEmail;
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync() => _features = (await Api.GetFeaturesAsync()).Value;
@@ -68,6 +73,9 @@
         _model.Password = string.Empty;
         _error = result.ErrorCode;
         _created = result.Succeeded;
+
+        // 202 without a profile: the server does not say whether the address already had an account, only that an e-mail follows.
+        _awaitingEmail = result.Succeeded && result.Status == System.Net.HttpStatusCode.Accepted;
     }
 
     private sealed class RegisterModel

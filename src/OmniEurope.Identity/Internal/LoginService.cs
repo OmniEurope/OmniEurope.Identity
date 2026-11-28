@@ -51,8 +51,7 @@ internal sealed class LoginService(
         var check = hasher.VerifyHashedPassword(user.PasswordHash, request.Password);
         if (check == PasswordVerificationResult.Failed)
         {
-            await lockout.RecordFailureAsync(user, cancellationToken).ConfigureAwait(false);
-            return IdentityErrors.InvalidCredentials;
+            return await lockout.RecordFailureAsync(user.Id, cancellationToken).ConfigureAwait(false) ? IdentityErrors.InvalidCredentials : IdentityErrors.LockedOut;
         }
 
         if (check == PasswordVerificationResult.SuccessRehashNeeded)
@@ -84,8 +83,7 @@ internal sealed class LoginService(
 
         if (!await twoFactor.VerifyLoginCodeAsync(user, request?.Code, cancellationToken).ConfigureAwait(false))
         {
-            await lockout.RecordFailureAsync(user, cancellationToken).ConfigureAwait(false);
-            return IdentityErrors.InvalidTwoFactorCode;
+            return await lockout.RecordFailureAsync(user.Id, cancellationToken).ConfigureAwait(false) ? IdentityErrors.InvalidTwoFactorCode : IdentityErrors.LockedOut;
         }
 
         return await tokens.TryConsumeAsync(token.Id, cancellationToken).ConfigureAwait(false)
@@ -119,7 +117,12 @@ internal sealed class LoginService(
 
     private async Task<Outcome<LoginStep>> CompleteAsync(OmniUser user, CancellationToken cancellationToken)
     {
-        LockoutTracker.Reset(user);
+        // Decided on the row: a lock written by a parallel failure after this user was loaded still refuses the right password.
+        if (!await lockout.TryResetAsync(user.Id, cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.LockedOut;
+        }
+
         user.LastLoginAt = time.GetUtcNow().UtcDateTime;
         bootstrap.Apply(user);
         var session = await sessions.OpenAsync(user, cancellationToken).ConfigureAwait(false);

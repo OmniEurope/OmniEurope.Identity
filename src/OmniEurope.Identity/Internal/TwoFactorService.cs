@@ -109,21 +109,8 @@ internal sealed class TwoFactorService(
             : ConsumeRecoveryCodeAsync(user, trimmed, cancellationToken);
     }
 
-    private async Task<IdentityError?> CheckPasswordAsync(OmniUser user, string? password, CancellationToken cancellationToken)
-    {
-        if (lockout.IsLocked(user))
-        {
-            return IdentityErrors.LockedOut;
-        }
-
-        if (PasswordChecks.Matches(hasher, user, password))
-        {
-            return null;
-        }
-
-        await lockout.RecordFailureAsync(user, cancellationToken).ConfigureAwait(false);
-        return IdentityErrors.WrongCurrentPassword;
-    }
+    private Task<IdentityError?> CheckPasswordAsync(OmniUser user, string? password, CancellationToken cancellationToken) =>
+        PasswordChecks.VerifyAsync(hasher, lockout, user, password, cancellationToken);
 
     private async Task<bool> VerifyTotpAsync(OmniUser user, string? code, CancellationToken cancellationToken)
     {

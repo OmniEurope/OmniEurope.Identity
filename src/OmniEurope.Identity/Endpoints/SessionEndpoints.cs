@@ -21,7 +21,8 @@ internal static class SessionEndpoints
 
     private static async Task<IResult> RegisterAsync(RegisterRequest? request, AccountService accounts, CancellationToken cancellationToken) =>
         ProblemResults.From(await accounts.RegisterAsync(request, cancellationToken).ConfigureAwait(false),
-            profile => TypedResults.Created((string?)null, profile));
+            // No profile: the address must be confirmed, and the answer is the same whether it already had an account or not.
+            profile => profile is null ? TypedResults.Accepted((string?)null) : TypedResults.Created((string?)null, profile));
 
     private static async Task<IResult> LoginAsync(LoginRequest? request, LoginService login, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken) =>
         Answer(await login.PasswordStepAsync(request, cancellationToken).ConfigureAwait(false), cookie, context);
