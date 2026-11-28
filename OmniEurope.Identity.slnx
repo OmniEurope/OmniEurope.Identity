@@ -4,6 +4,9 @@
     <Project Path="src/OmniEurope.Identity/OmniEurope.Identity.csproj" />
     <Project Path="src/OmniEurope.Identity.Blazor/OmniEurope.Identity.Blazor.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/OmniEurope.Identity.Demo.Client/OmniEurope.Identity.Demo.Client.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj" />
     <Project Path="tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj" />

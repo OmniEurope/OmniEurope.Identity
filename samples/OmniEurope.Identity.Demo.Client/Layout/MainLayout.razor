@@ -1,0 +1,39 @@
+@inherits LayoutComponentBase
+@inject IdentityApiClient Api
+@inject NavigationManager Navigation
+
+<header>
+    <strong>OmniEurope.Identity demo</strong>
+    <nav aria-label="Main">
+        <a href="/">Home</a>
+        <AuthorizeView>
+            <Authorized>
+                <a href="@IdentityPagePaths.Profile">Account</a>
+                <a href="@IdentityPagePaths.Organizations">Organizations</a>
+                <a href="/notes">Notes</a>
+                @if (context.User.HasClaim(IdentityClaimTypes.Administrator, "true"))
+                {
+                    <a href="@IdentityPagePaths.AdminUsers">Users</a>
+                    <a href="@IdentityPagePaths.AdminRoles">Roles</a>
+                }
+                <span>Signed in as @context.User.Identity?.Name</span>
+                <button type="button" @onclick="SignOutAsync">Sign out</button>
+            </Authorized>
+            <NotAuthorized>
+                <a href="@IdentityPagePaths.Login">Sign in</a>
+                <a href="@IdentityPagePaths.Register">Create an account</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</header>
+<main>
+    @Body
+</main>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await Api.LogoutAsync();
+        Navigation.NavigateTo(IdentityPagePaths.Login);
+    }
+}
