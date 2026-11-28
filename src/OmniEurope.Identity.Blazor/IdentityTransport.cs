@@ -23,7 +23,9 @@ internal sealed class IdentityTransport(IHttpClientFactory httpClientFactory, IO
             return new IdentityCallResult<T>(response.StatusCode, error, default);
         }
 
-        var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken).ConfigureAwait(false);
+        // A success without a body (204, or an empty answer from a proxy) carries no value; a malformed body still throws.
+        var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var value = string.IsNullOrWhiteSpace(text) ? default : JsonSerializer.Deserialize<T>(text, JsonSerializerOptions.Web);
         return new IdentityCallResult<T>(response.StatusCode, null, value);
     }
 
