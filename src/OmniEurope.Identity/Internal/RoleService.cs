@@ -95,6 +95,15 @@ internal sealed class RoleService(IdentityDb db, IOptions<OmniIdentityOptions> o
             return IdentityErrors.Validation("The assignment is required.");
         }
 
+        // An assignment in an organization may be its last owner: the check and the removal run under the organization lock, so two
+        // removals of the two owners at the same moment cannot both pass.
+        return request.OrganizationId is { } organizationId
+            ? await db.SerializedForOrganizationAsync(organizationId, token => UnassignCheckedAsync(request, token), cancellationToken).ConfigureAwait(false)
+            : await UnassignCheckedAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IdentityError?> UnassignCheckedAsync(AssignRoleRequest request, CancellationToken cancellationToken)
+    {
         if (await RemovesLastOwnerAsync(request, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.LastOwner;

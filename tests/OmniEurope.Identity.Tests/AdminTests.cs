@@ -220,12 +220,32 @@ public sealed class AdminTests
         await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.BootstrapAdministrators.Add("chief@example.test") });
 
         var registered = await host.RegisterAsync("chief@example.test");
-        await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", "chief@example.test").Token));
+        await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", "chief@example.test").Token, Password));
         var session = await host.SignInAsync("chief@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
 
         Assert.False(registered.IsAdministrator);
         Assert.True(me.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task A_bootstrap_address_is_promoted_only_by_a_confirmation_with_the_account_password()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.BootstrapAdministrators.Add("boss@example.test") });
+        await host.RegisterAsync("boss@example.test");
+        var token = host.Email!.Last("confirm", "boss@example.test").Token;
+
+        var wrong = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, "not-the-password"));
+        var afterWrong = await host.WithDbAsync(db => db.Set<OmniUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+        var right = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password));
+        var afterRight = await host.WithDbAsync(db => db.Set<OmniUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+
+        await AssertProblemAsync(wrong, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials);
+        Assert.False(afterWrong.IsAdministrator);
+        Assert.Null(afterWrong.BootstrapAppliedAt);
+        Assert.Equal(HttpStatusCode.NoContent, right.StatusCode);
+        Assert.True(afterRight.IsAdministrator);
+        Assert.NotNull(afterRight.BootstrapAppliedAt);
     }
 
     [Fact]
@@ -250,7 +270,7 @@ public sealed class AdminTests
     private static async Task<TestSession> ConfirmedSignInAsync(IdentityTestHost host, string email)
     {
         await host.RegisterAsync(email);
-        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token));
+        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token, Password));
         Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
         return await host.SignInAsync(email, register: false);
     }

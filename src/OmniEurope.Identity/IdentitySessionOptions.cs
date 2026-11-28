@@ -13,10 +13,13 @@ public sealed class IdentitySessionOptions
     public TimeSpan IdleTimeout { get; set; } = TimeSpan.FromDays(14);
 
     /// <summary>
-    /// How long a just-exchanged refresh token may come back and still get an access token, without a new refresh token and without
-    /// touching the cookie, provided its successor is still unused: two tabs refreshing at the same moment, or a response lost on the
-    /// network, do not sign the user out. Past it, or once the successor was used, a second use revokes the session. Between zero (turns
-    /// the grace off) and <see cref="MaximumReuseGrace"/>. Default: 20 seconds.
+    /// How long a just-exchanged refresh token may come back and still be exchanged, provided its successor is still unused: a response
+    /// lost on the network, or two tabs refreshing at the same moment, do not sign the user out. Such a second use gets an access token and
+    /// a new refresh token in the cookie, which replaces the unused successor (that one can no longer be used), so the session keeps a
+    /// single live refresh token. A request that runs at the same moment as the exchange of the same token (or as another retry of it)
+    /// gets only an access token and leaves the cookie to that other request. Past the grace, or once the successor was used, a second use
+    /// revokes the session. Between zero (turns the grace off) and <see cref="MaximumReuseGrace"/>, counted from the first exchange.
+    /// Default: 20 seconds.
     /// </summary>
     public TimeSpan ReuseGrace { get; set; } = TimeSpan.FromSeconds(20);
 

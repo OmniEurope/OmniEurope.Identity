@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Tests.Infrastructure;
 using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
@@ -248,6 +249,119 @@ public sealed class OrganizationManagementTests
         await AssertProblemAsync(bobIsLast, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
     }
 
+    [Fact]
+    public async Task With_required_confirmation_an_unconfirmed_account_is_answered_as_an_unknown_address()
+    {
+        await using var host = await StartAsync(Roles(withRequiredConfirmation: true));
+        var owner = await ConfirmedSignInAsync(host, "owner@example.test");
+        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var members = AdminActions.Members(organization.Id);
+        await host.RegisterAsync("unproved@example.test");
+
+        var unknown = await host.PostAsync(members, new AddOrganizationMemberRequest("nobody@example.test", []), owner.AccessToken);
+        var unconfirmed = await host.PostAsync(members, new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken);
+        var listed = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
+        var confirmed = await host.PostAsync(
+            IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", "unproved@example.test").Token, Password));
+        var afterConfirmation = await host.PostAsync(members, new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken);
+
+        var unknownTitle = await AssertProblemAsync(unknown, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
+        var unconfirmedTitle = await AssertProblemAsync(unconfirmed, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
+        Assert.Equal(unknownTitle, unconfirmedTitle);
+        Assert.Equal(["owner@example.test"], listed.Select(member => member.Email));
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, afterConfirmation.StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_required_confirmation_an_unconfirmed_account_can_be_added()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            WithEmailSender = true,
+            Identity = options =>
+            {
+                options.Organizations.Enabled = true;
+                options.AuthorizationMode = IdentityAuthorizationMode.Roles;
+                options.Email.ConfirmationMode = EmailConfirmationMode.Optional;
+            },
+        });
+        var owner = await host.SignInAsync("owner@example.test");
+        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var unconfirmed = await host.RegisterAsync("unproved@example.test");
+
+        var added = await host.PostAsync(AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken);
+
+        Assert.False(unconfirmed.EmailConfirmed);
+        Assert.Equal(unconfirmed.Id, (await ReadAsync<OrganizationMemberSummary>(added)).UserId);
+    }
+
+    // The loser of a race between the owners themselves is refused as last owner when it still manages (each leaves), and as forbidden
+    // when the winner already took its owner role away (they remove or demote each other).
+    [Theory]
+    [InlineData("each leaves", IdentityErrorCodes.LastOwner)]
+    [InlineData("remove each other", IdentityErrorCodes.Forbidden)]
+    [InlineData("demote each other", IdentityErrorCodes.Forbidden)]
+    [InlineData("administrator unassigns both", IdentityErrorCodes.LastOwner)]
+    public async Task Two_owners_changed_at_the_same_moment_leave_exactly_one_owner(string race, string loserCode)
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            ConnectionPerContext = true,
+            Identity = options =>
+            {
+                options.Organizations.Enabled = true;
+                options.AuthorizationMode = IdentityAuthorizationMode.Roles;
+            },
+        });
+        var admin = await host.SignInAdministratorAsync();
+        var alice = await host.SignInAsync("alice@example.test");
+        var bob = await host.SignInAsync("bob@example.test");
+        var ownerRole = await OwnerRoleAsync(host, admin);
+
+        // Several rounds, each on a new organization: one round may serialize by chance, many rounds do not.
+        for (var round = 0; round < 12; round++)
+        {
+            var organization = await host.CreateOrganizationAsync(alice, $"Team {round}");
+            var members = AdminActions.Members(organization.Id);
+            Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), alice.AccessToken)).StatusCode);
+
+            var answers = await Task.WhenAll(
+                Task.Run(() => ChangeOwnerAsync(host, race, admin, alice, bob, organization.Id, ownerRole.Id)),
+                Task.Run(() => ChangeOwnerAsync(host, race, admin, bob, alice, organization.Id, ownerRole.Id)));
+            var owners = await host.WithDbAsync(db => db.Set<Data.OmniUserRole>().AsNoTracking()
+                .Where(assignment => assignment.OrganizationId == organization.Id && assignment.RoleId == ownerRole.Id)
+                .CountAsync(TestContext.Current.CancellationToken));
+
+            Assert.Equal(1, owners);
+            Assert.Single(answers, answer => answer.IsSuccessStatusCode);
+            var loserStatus = loserCode == IdentityErrorCodes.LastOwner ? HttpStatusCode.Conflict : HttpStatusCode.Forbidden;
+            await AssertProblemAsync(answers.Single(answer => !answer.IsSuccessStatusCode), loserStatus, loserCode);
+        }
+    }
+
+    // The actor takes the owner role away from the target (or from itself when each leaves), in the way the race names.
+    private static Task<HttpResponseMessage> ChangeOwnerAsync(
+        IdentityTestHost host, string race, TestSession admin, TestSession actor, TestSession target, Guid organizationId, Guid ownerRoleId)
+    {
+        var members = AdminActions.Members(organizationId);
+        return race switch
+        {
+            "each leaves" => host.SendAsync(HttpMethod.Delete, $"{members}/{actor.UserId}", null, actor.AccessToken),
+            "remove each other" => host.SendAsync(HttpMethod.Delete, $"{members}/{target.UserId}", null, actor.AccessToken),
+            "demote each other" => host.PostAsync(members, new AddOrganizationMemberRequest(target.Email, []), actor.AccessToken),
+            _ => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(target.UserId, ownerRoleId, organizationId), admin.AccessToken),
+        };
+    }
+
+    private static async Task<TestSession> ConfirmedSignInAsync(IdentityTestHost host, string email)
+    {
+        await host.RegisterAsync(email);
+        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token, Password));
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
+        return await host.SignInAsync(email, register: false);
+    }
+
     private static async Task<RoleSummary> OwnerRoleAsync(IdentityTestHost host, TestSession admin) =>
         (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 
@@ -258,8 +372,9 @@ public sealed class OrganizationManagementTests
         Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest(owner.Name, permissions), admin.AccessToken)).StatusCode);
     }
 
-    private static HostSettings Roles() => new()
+    private static HostSettings Roles(bool withRequiredConfirmation = false) => new()
     {
+        WithEmailSender = withRequiredConfirmation,
         Identity = options =>
         {
             options.Organizations.Enabled = true;

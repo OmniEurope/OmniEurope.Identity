@@ -180,6 +180,42 @@ public sealed class TwoFactorTests
     }
 
     [Fact]
+    public async Task A_sign_in_started_before_a_password_change_cannot_finish_after_it()
+    {
+        await using var host = await StartAsync();
+        var (setup, _) = await EnableAsync(host, "changed@example.test");
+        var owner = await SignInWithCodeAsync(host, "changed@example.test", setup);
+        // Someone who knows the old password passed the first step and waits for a code.
+        var pending = await ChallengeAsync(host, "changed@example.test");
+
+        var changed = await host.PostAsync(IdentityRoutes.ChangePassword, new ChangePasswordRequest(Password, "a-brand-new-password"), owner);
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        var finished = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(pending, CodeNow(host, setup)));
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        await AssertProblemAsync(finished, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
+        Assert.Null(CookieOf(finished));
+    }
+
+    [Fact]
+    public async Task A_sign_in_started_before_a_password_reset_cannot_finish_after_it()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.Email.ConfirmationMode = EmailConfirmationMode.Optional });
+        var (setup, _) = await EnableAsync(host, "reset2fa@example.test");
+        var pending = await ChallengeAsync(host, "reset2fa@example.test");
+
+        await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest("reset2fa@example.test"));
+        var reset = await host.PostAsync(
+            IdentityRoutes.ResetPassword, new ResetPasswordRequest(host.Email!.Last("reset", "reset2fa@example.test").Token, "a-brand-new-password"));
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        var finished = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(pending, CodeNow(host, setup)));
+
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        await AssertProblemAsync(finished, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
+        Assert.Null(CookieOf(finished));
+    }
+
+    [Fact]
     public async Task Wrong_codes_count_toward_the_lockout()
     {
         await using var host = await StartAsync();

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Tests.Infrastructure;
 using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
@@ -90,8 +91,8 @@ public sealed class EmailFlowTests
         var email = host.Email!.Last("confirm", "confirm@example.test");
 
         var before = await host.LoginAsync("confirm@example.test");
-        var confirm = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(email.Token));
-        var reuse = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(email.Token));
+        var confirm = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(email.Token, Password));
+        var reuse = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(email.Token, Password));
         var after = await host.SignInAsync("confirm@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, after.AccessToken));
 
@@ -101,6 +102,71 @@ public sealed class EmailFlowTests
         Assert.Equal(HttpStatusCode.NoContent, confirm.StatusCode);
         await AssertProblemAsync(reuse, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
         Assert.True(me.EmailConfirmed);
+    }
+
+    [Fact]
+    public async Task A_confirmation_link_does_not_confirm_an_address_someone_else_registered_without_that_account_password()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.BootstrapAdministrators.Add("victim@example.test") });
+        // Someone registers the victim's address with a password of their own; the victim receives the link and uses it.
+        await host.RegisterAsync("victim@example.test", "attacker-chosen-password");
+        var token = host.Email!.Last("confirm", "victim@example.test").Token;
+
+        var withVictimPassword = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, "victim-own-password"));
+        var withoutPassword = await host.PostAsync(IdentityRoutes.ConfirmEmail, new { Token = token });
+        var stored = await host.WithDbAsync(db => db.Set<Data.OmniUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+        var attackerLogin = await host.LoginAsync("victim@example.test", "attacker-chosen-password");
+
+        await AssertProblemAsync(withVictimPassword, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials);
+        await AssertProblemAsync(withoutPassword, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials);
+        Assert.False(stored.EmailConfirmed);
+        Assert.False(stored.IsAdministrator);
+        Assert.Null(stored.BootstrapAppliedAt);
+        await AssertProblemAsync(attackerLogin, HttpStatusCode.Forbidden, IdentityErrorCodes.EmailNotConfirmed);
+    }
+
+    [Fact]
+    public async Task A_refused_password_keeps_the_confirmation_link_usable_with_the_account_password()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true });
+        await host.RegisterAsync("retry@example.test");
+        var token = host.Email!.Last("confirm", "retry@example.test").Token;
+
+        var wrong = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, "not-the-password"));
+        var right = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password));
+        var stored = await host.WithDbAsync(db => db.Set<Data.OmniUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+
+        await AssertProblemAsync(wrong, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials);
+        Assert.Equal(HttpStatusCode.NoContent, right.StatusCode);
+        Assert.True(stored.EmailConfirmed);
+        Assert.Equal(0, stored.FailedLoginCount);
+    }
+
+    [Fact]
+    public async Task Wrong_passwords_on_the_confirmation_count_toward_the_lockout()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.Lockout.MaxFailedAttempts = 3 });
+        await host.RegisterAsync("guess@example.test");
+        var token = host.Email!.Last("confirm", "guess@example.test").Token;
+
+        var wrong = new List<HttpResponseMessage>();
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            wrong.Add(await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, $"guess-number-{attempt}")));
+        }
+
+        var right = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password));
+        var stored = await host.WithDbAsync(db => db.Set<Data.OmniUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+
+        foreach (var response in wrong)
+        {
+            await AssertProblemAsync(response, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials);
+        }
+
+        await AssertProblemAsync(right, HttpStatusCode.Forbidden, IdentityErrorCodes.LockedOut);
+        Assert.False(stored.EmailConfirmed);
+        Assert.Equal(3, stored.FailedLoginCount);
+        Assert.True(stored.LockoutEndsAt > host.Time.GetUtcNow().UtcDateTime);
     }
 
     [Fact]

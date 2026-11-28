@@ -71,25 +71,68 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task A_second_use_within_the_grace_gets_an_access_token_and_leaves_the_cookie_and_the_session_alone()
+    public async Task A_retry_within_the_grace_after_a_lost_answer_gets_a_new_cookie_whose_token_keeps_the_session()
     {
         await using var host = await StartAsync();
-        var session = await host.SignInAsync("tabs@example.test");
-        var winner = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
-        var successor = CookieOf(winner)!.Value;
+        var session = await host.SignInAsync("lost@example.test");
+        // The answer of this exchange never reaches the browser, which keeps the old cookie and retries with it.
+        var lost = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        Assert.Equal(HttpStatusCode.OK, lost.StatusCode);
         host.Time.Advance(TimeSpan.FromSeconds(5));
 
-        var late = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
-        var lateAccess = await ReadAsync<AccessTokenResponse>(late);
-        var tokens = await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken));
-        var next = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: successor, guard: true);
+        var retry = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var retryAccess = await ReadAsync<AccessTokenResponse>(retry);
+        var replacement = CookieOf(retry);
+        var live = await LiveRefreshTokenHashesAsync(host);
+        host.Time.Advance(TimeSpan.FromMinutes(10));
+        var next = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: replacement?.Value, guard: true);
 
-        Assert.False(late.Headers.Contains("Set-Cookie"), "a grace answer neither rotates nor clears the cookie");
-        Assert.Equal(2, tokens);
-        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, lateAccess.AccessToken)).StatusCode);
+        Assert.NotNull(replacement);
+        Assert.NotEqual(session.Cookie, replacement.Value);
+        Assert.NotEqual(CookieOf(lost)!.Value, replacement.Value);
+        Assert.Equal([Internal.SecureTokens.Hash(replacement.Value)], live);
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, retryAccess.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, next.StatusCode);
         Assert.NotNull(CookieOf(next));
         Assert.Null(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task The_successor_replaced_by_a_retry_within_the_grace_can_no_longer_be_used()
+    {
+        await using var host = await StartAsync();
+        var session = await host.SignInAsync("replaced@example.test");
+        var replaced = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
+        host.Time.Advance(TimeSpan.FromSeconds(5));
+        var retry = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+
+        var withdrawn = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: replaced, guard: true);
+
+        await AssertProblemAsync(withdrawn, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task Parallel_retries_within_the_grace_leave_one_live_refresh_token_and_it_is_the_one_a_cookie_carries()
+    {
+        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true });
+        var session = await host.SignInAsync("parallel-retries@example.test");
+        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true)).StatusCode);
+        host.Time.Advance(TimeSpan.FromSeconds(5));
+
+        var retries = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(() => host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))));
+        var cookies = retries.Select(CookieOf).OfType<SetCookie>().Select(cookie => cookie.Value).ToList();
+        var live = await LiveRefreshTokenHashesAsync(host);
+
+        Assert.All(retries, retry => Assert.Equal(HttpStatusCode.OK, retry.StatusCode));
+        Assert.NotEmpty(cookies);
+        var single = Assert.Single(live);
+        Assert.Contains(single, cookies.Select(Internal.SecureTokens.Hash));
+        Assert.Null(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        var holder = cookies.Single(cookie => Internal.SecureTokens.Hash(cookie) == single);
+        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: holder, guard: true)).StatusCode);
     }
 
     [Fact]
@@ -244,5 +287,13 @@ public sealed class SessionTests
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
         await AssertProblemAsync(refresh, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         await AssertProblemAsync(login, HttpStatusCode.Forbidden, IdentityErrorCodes.AccountDisabled);
+    }
+
+    // Hashes of the refresh tokens still exchangeable: unused and not expired.
+    private static Task<List<string>> LiveRefreshTokenHashesAsync(IdentityTestHost host)
+    {
+        var now = host.Time.GetUtcNow().UtcDateTime;
+        return host.WithDbAsync(db => db.Set<OmniRefreshToken>().AsNoTracking().Where(token => token.UsedAt == null && token.ExpiresAt > now)
+            .Select(token => token.TokenHash).ToListAsync(TestContext.Current.CancellationToken));
     }
 }
