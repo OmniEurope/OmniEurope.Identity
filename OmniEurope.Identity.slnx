@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OmniEurope.Identity.Contracts/OmniEurope.Identity.Contracts.csproj" />
+    <Project Path="src/OmniEurope.Identity/OmniEurope.Identity.csproj" />
+    <Project Path="src/OmniEurope.Identity.Blazor/OmniEurope.Identity.Blazor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj" />
+    <Project Path="tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj" />
+  </Folder>
+</Solution>

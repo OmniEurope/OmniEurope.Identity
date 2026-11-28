@@ -1,0 +1,77 @@
+namespace OmniEurope.Identity.Contracts;
+
+/// <summary>Routes of the identity API, relative to <see cref="DefaultPrefix"/>.</summary>
+public static class IdentityRoutes
+{
+    /// <summary>Default prefix of every identity route.</summary>
+    public const string DefaultPrefix = "/api/identity";
+
+    /// <summary>GET: <see cref="IdentityFeatures"/>.</summary>
+    public const string Features = "features";
+
+    /// <summary>POST <see cref="RegisterRequest"/>.</summary>
+    public const string Register = "register";
+
+    /// <summary>POST <see cref="LoginRequest"/>, answers <see cref="LoginResult"/> and sets the session cookie.</summary>
+    public const string Login = "login";
+
+    /// <summary>POST <see cref="TwoFactorLoginRequest"/>, answers <see cref="LoginResult"/> and sets the session cookie.</summary>
+    public const string LoginTwoFactor = "login/two-factor";
+
+    /// <summary>Path segment of the session cookie: the cookie is only sent to the routes below it.</summary>
+    public const string Session = "session";
+
+    /// <summary>POST, no body: rotates the session cookie and answers <see cref="AccessTokenResponse"/>.</summary>
+    public const string Refresh = "session/refresh";
+
+    /// <summary>POST, no body: closes the session of the cookie.</summary>
+    public const string Logout = "session/logout";
+
+    /// <summary>GET <see cref="UserProfile"/>; PUT <see cref="UpdateProfileRequest"/>.</summary>
+    public const string Me = "me";
+
+    /// <summary>POST <see cref="ChangePasswordRequest"/>.</summary>
+    public const string ChangePassword = "me/password";
+
+    /// <summary>POST <see cref="ForgotPasswordRequest"/>.</summary>
+    public const string ForgotPassword = "password/forgot";
+
+    /// <summary>POST <see cref="ResetPasswordRequest"/>.</summary>
+    public const string ResetPassword = "password/reset";
+
+    /// <summary>POST <see cref="ConfirmEmailRequest"/>.</summary>
+    public const string ConfirmEmail = "email/confirm";
+
+    /// <summary>POST <see cref="ResendConfirmationRequest"/>.</summary>
+    public const string ResendConfirmation = "email/resend";
+
+    /// <summary>POST, no body: answers <see cref="TwoFactorSetupResponse"/>.</summary>
+    public const string TwoFactorSetup = "me/two-factor/setup";
+
+    /// <summary>POST <see cref="TwoFactorEnableRequest"/>, answers <see cref="RecoveryCodesResponse"/>.</summary>
+    public const string TwoFactorEnable = "me/two-factor/enable";
+
+    /// <summary>POST <see cref="TwoFactorDisableRequest"/>.</summary>
+    public const string TwoFactorDisable = "me/two-factor/disable";
+
+    /// <summary>GET, administrators: <see cref="PagedResult{T}"/> of <see cref="UserSummary"/> (query skip, take, search).</summary>
+    public const string Users = "admin/users";
+
+    /// <summary>GET, signed-in user: organizations the user belongs to; POST <see cref="CreateOrganizationRequest"/>.</summary>
+    public const string Organizations = "organizations";
+
+    /// <summary>GET, administrators: roles; POST <see cref="SaveRoleRequest"/>.</summary>
+    public const string Roles = "admin/roles";
+
+    /// <summary>POST <see cref="AssignRoleRequest"/>; DELETE with the same body removes it.</summary>
+    public const string RoleAssignments = "admin/role-assignments";
+
+    /// <summary>POST <see cref="ResourcePermissionGrant"/>; DELETE with the same body removes it.</summary>
+    public const string ResourcePermissions = "admin/resource-permissions";
+
+    /// <summary>Request header that names the organization a request works in.</summary>
+    public const string OrganizationHeader = "X-Organization-Id";
+
+    /// <summary>Request header the session routes require, so a cross-site form cannot call them.</summary>
+    public const string SessionGuardHeader = "X-Identity-Session";
+}

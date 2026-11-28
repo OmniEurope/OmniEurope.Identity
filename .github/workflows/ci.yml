@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          # The SDK of global.json builds; .NET 10 is installed too, since the packages and the tests also target it.
+          dotnet-version: 10.0.x
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore OmniEurope.Identity.slnx
+      - name: Build
+        # Directory.Build.props sets TreatWarningsAsErrors: any warning fails this step.
+        run: dotnet build OmniEurope.Identity.slnx --configuration Release --no-restore
+      - name: Server tests (net11.0)
+        run: >-
+          dotnet test --project tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj
+          --framework net11.0 --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename server.trx --results-directory artifacts/tests
+      - name: Blazor tests (net11.0)
+        run: >-
+          dotnet test --project tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj
+          --framework net11.0 --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename blazor.trx --results-directory artifacts/tests
+      - name: Server tests (net10.0)
+        run: >-
+          dotnet test --project tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj
+          --framework net10.0 --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename server-net10.trx --results-directory artifacts/tests
+      - name: Blazor tests (net10.0)
+        run: >-
+          dotnet test --project tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj
+          --framework net10.0 --configuration Release --no-build --no-progress
+          --report-trx --report-trx-filename blazor-net10.trx --results-directory artifacts/tests
+      - name: Verify test results
+        # A missing, empty or failed run is a failure, never a silent pass.
+        shell: pwsh
+        run: |
+          foreach ($report in 'server.trx', 'blazor.trx', 'server-net10.trx', 'blazor-net10.trx') {
+            ./.github/scripts/verify-test-results.ps1 -ResultsDirectory artifacts/tests -ReportName $report
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Pack
+        run: |
+          dotnet pack src/OmniEurope.Identity.Contracts/OmniEurope.Identity.Contracts.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/OmniEurope.Identity/OmniEurope.Identity.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/OmniEurope.Identity.Blazor/OmniEurope.Identity.Blazor.csproj --configuration Release --no-build --output artifacts/packages
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nuget-package
+          path: artifacts/packages
+          if-no-files-found: error
