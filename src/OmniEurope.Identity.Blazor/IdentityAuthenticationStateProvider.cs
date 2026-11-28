@@ -23,7 +23,17 @@ public sealed class IdentityAuthenticationStateProvider : AuthenticationStatePro
 
     private async Task<AuthenticationState> BuildStateAsync()
     {
-        var token = await _session.GetAccessTokenAsync().ConfigureAwait(false);
+        string? token;
+        try
+        {
+            token = await _session.GetAccessTokenAsync().ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            // The server cannot be reached to renew the token: the user is shown as signed out until it answers again.
+            token = null;
+        }
+
         return new AuthenticationState(AccessTokenClaims.ToPrincipal(token));
     }
 

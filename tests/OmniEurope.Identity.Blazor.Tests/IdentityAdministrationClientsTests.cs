@@ -84,3 +84,19 @@ public sealed class IdentityTransportFailureTests
         Assert.Equal("The server cannot be reached. Check the connection and try again.", IdentityMessages.Describe(result.ErrorCode));
     }
 }
+
+public sealed class IdentityAuthenticationStateFailureTests
+{
+    [Fact]
+    public async Task An_unreachable_server_at_start_gives_an_anonymous_state_instead_of_an_exception()
+    {
+        var server = new FakeIdentityServer((_, _) => throw new HttpRequestException("connection refused"));
+        using var harness = new ClientHarness(server);
+        var provider = harness.Services.CreateScope().ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>();
+
+        var state = await provider.GetAuthenticationStateAsync();
+
+        Assert.False(state.User.Identity?.IsAuthenticated);
+        Assert.Equal(1, server.CountFor("/session/refresh"));
+    }
+}
