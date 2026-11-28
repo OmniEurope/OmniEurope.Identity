@@ -39,4 +39,12 @@ public static class IdentityMessages
     /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
     public static string Describe(string? errorCode) =>
         errorCode is null ? string.Empty : Sentences.GetValueOrDefault(errorCode, Fallback);
+
+    /// <summary>
+    /// Sentence for an error code answered to a form that asks for the current password of a signed-in user: a refused credential
+    /// is that password, never the address.
+    /// </summary>
+    /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
+    public static string DescribeForCurrentPassword(string? errorCode) =>
+        errorCode == IdentityErrorCodes.InvalidCredentials ? "Wrong password." : Describe(errorCode);
 }

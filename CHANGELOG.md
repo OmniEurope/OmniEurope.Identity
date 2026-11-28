@@ -76,3 +76,5 @@ project uses Semantic Versioning.
   owners removing or demoting each other at once cannot leave it without an owner.
 - A password change or reset ends the sign-ins waiting for their second step.
 - Client: `IdentityMessages` describes `last_owner` and exposes its `Fallback` sentence.
+- Client: `IdentityMessages.DescribeForCurrentPassword` says "Wrong password." for a refused current password; the
+  profile page and the authenticator settings use it instead of the sign-in sentence.

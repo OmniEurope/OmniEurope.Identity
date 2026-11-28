@@ -100,3 +100,25 @@ public sealed class IdentityAuthenticationStateFailureTests
         Assert.Equal(1, server.CountFor("/session/refresh"));
     }
 }
+
+public sealed class IdentityMessagesTests
+{
+    [Fact]
+    public void A_refused_current_password_is_described_as_the_password_only()
+    {
+        Assert.Equal("Wrong password.", IdentityMessages.DescribeForCurrentPassword(IdentityErrorCodes.InvalidCredentials));
+        Assert.Equal("Wrong e-mail address or password.", IdentityMessages.Describe(IdentityErrorCodes.InvalidCredentials));
+        Assert.Equal(IdentityMessages.Describe(IdentityErrorCodes.LockedOut), IdentityMessages.DescribeForCurrentPassword(IdentityErrorCodes.LockedOut));
+    }
+
+    [Fact]
+    public void Every_error_code_of_the_contracts_has_a_sentence_of_its_own()
+    {
+        var codes = typeof(IdentityErrorCodes).GetFields().Select(field => (string)field.GetValue(null)!).ToList();
+
+        Assert.NotEmpty(codes);
+        Assert.All(codes, code => Assert.NotEqual(IdentityMessages.Fallback, IdentityMessages.Describe(code)));
+        Assert.Equal(string.Empty, IdentityMessages.Describe(null));
+        Assert.Equal(IdentityMessages.Fallback, IdentityMessages.Describe("http_500"));
+    }
+}
