@@ -18,7 +18,8 @@ builder.Services.AddSingleton<DemoOutbox>();
 builder.Services.AddSingleton<IIdentityEmailSender>(services => services.GetRequiredService<DemoOutbox>());
 builder.Services.AddOmniIdentity<DemoDbContext>(options =>
 {
-    // A demo key made at each start: sessions do not survive a restart. A real host reads its key from a secret store.
+    // A demo key made at each start: access tokens do not survive a restart, sessions do (the browser renews its token from the
+    // session cookie). A real host reads its key from a secret store.
     options.Jwt.SigningKey = demo["SigningKey"] ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     options.Email.PublicBaseUrl = demo["PublicBaseUrl"] ?? "http://localhost:5280";
     options.AuthorizationMode = Enum.Parse<IdentityAuthorizationMode>(demo["AuthorizationMode"] ?? nameof(IdentityAuthorizationMode.Roles));
