@@ -12,6 +12,10 @@ project uses Semantic Versioning.
   detection, TOTP two-factor with recovery codes, e-mail confirmation and password reset links, administration of
   users, roles, role assignments and resource grants, optional organizations, three authorization modes, rate limiting
   and session cleanup.
+- `OmniEurope.Identity.Blazor` client package: in-memory access token with single-flight renewal before expiry,
+  bearer handler, authentication state, navigation guard, typed account, administration and organization clients, and
+  unstyled account, organization and administration pages.
+- Demo host and WebAssembly client under `samples/`.
 - Contracts: error codes `forbidden`, `not_found`, `too_many_requests`, and routes for the user, role and organization
   member sub-resources and the declared permissions.
 
@@ -41,3 +45,11 @@ project uses Semantic Versioning.
   per-user key encrypted with Data Protection (`OmniUser.RecoveryCodeKey`), instead of an unsalted SHA-256.
 - Removing a role assignment through `admin/role-assignments` can no longer leave an organization without an owner
   (409 `last_owner`).
+- Client: the access token and the organization header go only to the identity API's origin and to
+  `OmniIdentityClientOptions.TrustedOrigins`; a request is renewed and replayed only on a `WWW-Authenticate: Bearer`
+  challenge; renewals start up to `RenewalJitter` early so tabs do not renew together; `AddOmniIdentityClient` throws
+  outside a browser; the selected organization is cleared when the session ends; administration pages need the
+  `IdentityClientPolicies.Administrator` policy.
+- Rate limiting counts an IPv6 client by its /64 network.
+- Sign-in bounds the address length, a member holds at most 50 roles, and the timing dummy hash comes from the
+  configured password hasher.

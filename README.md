@@ -1,8 +1,44 @@
 # OmniEurope.Identity
 
-Accounts, sign-in, sessions, optional organizations, roles and resource permissions for ASP.NET Core and Blazor.
+Accounts, sign-in, sessions, two-factor sign-in, optional organizations, roles and resource permissions for
+ASP.NET Core and Blazor WebAssembly, in three packages that share one version.
 
-Work in progress: nothing is published yet.
+| Package | Content | Used by |
+| --- | --- | --- |
+| `OmniEurope.Identity` | Server: accounts, password hashing, access tokens, rotated session cookie, authenticator codes, organizations, roles and resource permissions, EF Core storage, minimal API endpoints | the ASP.NET Core back end |
+| `OmniEurope.Identity.Blazor` | Client: typed API clients, authentication state, single-flight token renewal, navigation guard, unstyled account and administration pages | the Blazor WebAssembly front end |
+| `OmniEurope.Identity.Contracts` | Requests, responses, routes, error codes and claim types, no dependency | both |
+
+The front end never references the server package, so no database or hashing code reaches the browser.
+
+## Status
+
+Version 1.0.0 is in development and not published yet.
+
+## Security model
+
+- **Passwords** are hashed with PBKDF2 (the ASP.NET Core password hasher) behind a replaceable hasher, so an
+  application can verify legacy hashes and rehash them at the next sign-in. Minimum and maximum lengths are
+  enforced on the server.
+- **Access token**: a short-lived JWT (15 minutes by default), returned in the response body and kept in memory by
+  the client only, never in `localStorage` or `sessionStorage`.
+- **Session cookie**: an opaque random token, stored on the server as a SHA-256 hash only, sent in a cookie that is
+  `HttpOnly`, `Secure`, `SameSite=Strict` and limited to the session routes. It is rotated on every renewal; an
+  already rotated token presented again after a short grace revokes the whole session.
+- **Session routes** also require a custom request header, so a cross-site form cannot call them.
+- **Revocation** takes effect immediately: every authenticated request checks that its session is still open and its
+  account still enabled.
+- **Lockout** after repeated failed sign-ins, and built-in rate limiting (per address, per /64 network for IPv6) on
+  the sign-in, two-factor, registration and reset routes. An unknown address goes through the same password hashing
+  as a known one.
+- **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
+  an expiry. Asking for a link never reveals whether an account exists.
+- **Two-factor sign-in** with an authenticator application (TOTP, RFC 6238), optional per user, with single-use
+  recovery codes stored as keyed hashes. A code is refused when it was already used in its time step.
+- **Organizations**: the organization a request works in is sent in a header and checked against the user's
+  memberships; roles, grants and resources of one organization never count in another.
+
+Passwords, tokens, recovery codes and authenticator secrets are never logged.
 
 ## Server (`OmniEurope.Identity`)
 
@@ -134,3 +170,105 @@ disables, removes the flag of, or resets the authenticator of their own account 
 ### Behind a reverse proxy
 
 Rate limiting is per remote address: configure the forwarded headers middleware so the address is the client's.
+
+## Client (`OmniEurope.Identity.Blazor`)
+
+```csharp
+builder.Services.AddOmniIdentityClient(options =>
+    options.ApiBaseAddress = new Uri("https://api.example.com/"));
+
+// The application's own API client gets the bearer token and the current organization.
+builder.Services.AddHttpClient("Api", client => client.BaseAddress = new Uri("https://api.example.com/"))
+    .AddOmniIdentityBearer();
+```
+
+```razor
+<Router AppAssembly="typeof(App).Assembly" AdditionalAssemblies="new[] { typeof(IdentitySession).Assembly }">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+            <NotAuthorized>
+                <RedirectToLogin />
+            </NotAuthorized>
+        </AuthorizeRouteView>
+    </Found>
+</Router>
+```
+
+- `IdentitySession` holds the access token in memory and renews it from the session cookie shortly before it
+  expires (`RenewBeforeExpiry`, plus a random `RenewalJitter` of up to 15 seconds so several tabs do not renew at
+  the same instant), so long-lived connections never wait on an expired token. Concurrent callers share one renewal.
+- `IdentityBearerHandler` adds the token and the current organization (`CurrentOrganization`) only to requests sent
+  to the origin of `ApiBaseAddress` or to one of `TrustedOrigins`; any other address (a CDN, an avatar host, a
+  webhook) gets neither. When the server refuses the token (401 with a `WWW-Authenticate: Bearer` challenge) it
+  renews once and sends the request again; a second refusal ends the session. A 401 without that challenge comes
+  from the application and is returned as is, never replayed. A server on another origin must expose that header
+  to the browser (`WithExposedHeaders("WWW-Authenticate")` in its CORS policy).
+- `CurrentOrganization` is cleared when the session ends, so the next user of the same tab does not inherit it.
+- `RedirectToLogin` sends an anonymous user to the sign-in page with a return address, and shows "no access" to a
+  signed-in user without the right. The sign-in page only follows a return address that stays on the application.
+- `IdentityClientPolicies.Administrator` is registered for pages that only administrators see. It decides what the
+  interface shows; the server checks every call again.
+- The session is a singleton that holds one user's token: `AddOmniIdentityClient` throws
+  `PlatformNotSupportedException` outside a browser, so it cannot be shared by every user of a Blazor Server or
+  prerendering process.
+
+`IdentityApiClient` (account), `IdentityAdminClient` (administration) and `IdentityOrganizationClient`
+(organizations) return an `IdentityCallResult` with the HTTP status and the error code of the problem details;
+`IdentityMessages.Describe` turns a code into an English sentence.
+
+### Pages
+
+The pages are plain semantic HTML with `oe-identity-*` classes and no style of their own, so any design system can
+dress them. Their texts are in English.
+
+| Path | Page |
+| --- | --- |
+| `/account/login` | Sign-in, with the authenticator step |
+| `/account/register` | Account creation |
+| `/account/forgot-password` | Reset link request |
+| `/account/reset-password?token=` | New password from a reset link |
+| `/account/confirm-email?token=` | Address confirmation |
+| `/account/profile` | Display name, password, authenticator |
+| `/account/organizations` | The user's organizations, choosing the one to work in, members, new organization |
+| `/admin/users` | Administrators: search, disable, administrator flag, reset link, application-wide roles |
+| `/admin/roles` | Administrators: roles and their permissions |
+
+## Demo
+
+`samples/` holds a host and a WebAssembly client that exercise every flow in a browser; see
+[samples/README.md](samples/README.md).
+
+## Known limitations
+
+- Adding a member to an organization needs no consent from that user: an owner adds any existing account by its
+  address, and the answer tells whether the address has an account. Invitations accepted by the invited user are not
+  in 1.0.
+- E-mails are sent during the request through `IIdentityEmailSender`: a slow or failing mail service makes the reset
+  and confirmation answers slower or failing for existing accounts only. Queue the mail in the sender to avoid it.
+- `locked_out` is answered only for an existing account.
+- The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation, obtain one more
+  access token (never a new session).
+- Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
+  them.
+
+## Not in 1.0
+
+- Sign-in with an external provider (Google, Microsoft). The user model keeps the password optional so a provider
+  can be added later without breaking stored data.
+- Authenticator codes sent by e-mail.
+- Organization invitations.
+- Localized page texts.
+
+## Dependencies
+
+| Package | Licence | Why |
+| --- | --- | --- |
+| Microsoft.AspNetCore.App (shared framework) | MIT | Minimal APIs, authorization, Data Protection, password hasher |
+| Microsoft.AspNetCore.Authentication.JwtBearer | MIT | Access token validation |
+| Microsoft.EntityFrameworkCore, .Relational | MIT | Storage, provider-neutral, set-based updates |
+| Microsoft.AspNetCore.Components.Authorization, .Web, .WebAssembly | MIT | Blazor client |
+| Microsoft.Extensions.Http | MIT | HTTP client factory |
+
+## Licence
+
+EUPL-1.2.
