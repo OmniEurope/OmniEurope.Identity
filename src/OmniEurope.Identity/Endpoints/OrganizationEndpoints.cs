@@ -1,0 +1,35 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using OmniEurope.Identity.Contracts;
+using OmniEurope.Identity.Internal;
+
+namespace OmniEurope.Identity.Endpoints;
+
+/// <summary>Organizations of the signed-in user and their members; answers feature_disabled when organizations are off.</summary>
+internal static class OrganizationEndpoints
+{
+    public static void Map(RouteGroupBuilder group)
+    {
+        var organizations = group.MapGroup(string.Empty).RequireAuthorization(OmniIdentityDefaults.SignedInPolicy)
+            .AddEndpointFilter(async (context, next) =>
+                context.HttpContext.RequestServices.GetRequiredService<IOptions<OmniIdentityOptions>>().Value.Organizations.Enabled
+                    ? await next(context).ConfigureAwait(false)
+                    : ProblemResults.From(IdentityErrors.FeatureDisabled));
+        organizations.MapGet(IdentityRoutes.Organizations, async (ClaimsPrincipal user, UserProfiles profiles, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await profiles.MembershipsAsync(CurrentUser.Id(user), cancellationToken).ConfigureAwait(false)));
+        organizations.MapPost(IdentityRoutes.Organizations, async (ClaimsPrincipal user, CreateOrganizationRequest? request, OrganizationService service, CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.CreateAsync(CurrentUser.Id(user), request, cancellationToken).ConfigureAwait(false), created => TypedResults.Created((string?)null, created)));
+        organizations.MapGet(IdentityRoutes.OrganizationMembers, async (Guid organizationId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.ListMembersAsync(CurrentUser.Id(user), organizationId, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
+        organizations.MapPost(IdentityRoutes.OrganizationMembers, async (
+            Guid organizationId, ClaimsPrincipal user, AddOrganizationMemberRequest? request, OrganizationService service, CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.AddMemberAsync(CurrentUser.Id(user), organizationId, request, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
+        organizations.MapDelete(IdentityRoutes.OrganizationMember, async (
+            Guid organizationId, Guid userId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.RemoveMemberAsync(CurrentUser.Id(user), organizationId, userId, cancellationToken).ConfigureAwait(false), TypedResults.NoContent));
+    }
+}

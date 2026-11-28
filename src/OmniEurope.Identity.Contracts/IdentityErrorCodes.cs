@@ -38,4 +38,13 @@ public static class IdentityErrorCodes
 
     /// <summary>The feature is turned off on this application.</summary>
     public const string FeatureDisabled = "feature_disabled";
+
+    /// <summary>The signed-in user may not do this (missing permission, not a member of the organization, not an administrator).</summary>
+    public const string Forbidden = "forbidden";
+
+    /// <summary>The user, role or organization does not exist.</summary>
+    public const string NotFound = "not_found";
+
+    /// <summary>Too many requests from this address: wait before trying again.</summary>
+    public const string TooManyRequests = "too_many_requests";
 }

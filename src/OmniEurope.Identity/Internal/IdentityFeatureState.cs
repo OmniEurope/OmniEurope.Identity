@@ -1,0 +1,31 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using OmniEurope.Identity.Contracts;
+
+namespace OmniEurope.Identity.Internal;
+
+/// <summary>What the configuration and the registered services turn on.</summary>
+internal sealed class IdentityFeatureState(IOptions<OmniIdentityOptions> options, IServiceProviderIsService services)
+{
+    public bool EmailSenderRegistered { get; } = services.IsService(typeof(IIdentityEmailSender));
+
+    public bool EmailConfirmationRequired => options.Value.Email.ConfirmationMode switch
+    {
+        EmailConfirmationMode.Required => true,
+        EmailConfirmationMode.Automatic => EmailSenderRegistered,
+        _ => false,
+    };
+
+    public IdentityFeatures ToContract()
+    {
+        var value = options.Value;
+        return new IdentityFeatures(
+            value.RegistrationOpen,
+            EmailConfirmationRequired,
+            EmailSenderRegistered,
+            value.Organizations.Enabled,
+            value.AuthorizationMode,
+            value.TwoFactor.Enabled,
+            value.Passwords.MinimumLength);
+    }
+}

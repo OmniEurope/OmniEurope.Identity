@@ -1,0 +1,63 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using OmniEurope.Identity.Contracts;
+using OmniEurope.Identity.Internal;
+
+namespace OmniEurope.Identity.Endpoints;
+
+/// <summary>Features, registration, sign-in, refresh and logout.</summary>
+internal static class SessionEndpoints
+{
+    public static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet(IdentityRoutes.Features, (IdentityFeatureState features) => TypedResults.Ok(features.ToContract())).AllowAnonymous();
+        group.MapPost(IdentityRoutes.Register, RegisterAsync).AllowAnonymous().WithIdentityRateLimit(IdentityRoutes.Register);
+        group.MapPost(IdentityRoutes.Login, LoginAsync).AllowAnonymous().WithIdentityRateLimit(IdentityRoutes.Login);
+        group.MapPost(IdentityRoutes.LoginTwoFactor, LoginTwoFactorAsync).AllowAnonymous().WithIdentityRateLimit(IdentityRoutes.LoginTwoFactor);
+        group.MapPost(IdentityRoutes.Refresh, RefreshAsync).AllowAnonymous().WithSessionGuard();
+        group.MapPost(IdentityRoutes.Logout, LogoutAsync).AllowAnonymous().WithSessionGuard();
+    }
+
+    private static async Task<IResult> RegisterAsync(RegisterRequest? request, AccountService accounts, CancellationToken cancellationToken) =>
+        ProblemResults.From(await accounts.RegisterAsync(request, cancellationToken).ConfigureAwait(false),
+            profile => TypedResults.Created((string?)null, profile));
+
+    private static async Task<IResult> LoginAsync(LoginRequest? request, LoginService login, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken) =>
+        Answer(await login.PasswordStepAsync(request, cancellationToken).ConfigureAwait(false), cookie, context);
+
+    private static async Task<IResult> LoginTwoFactorAsync(
+        TwoFactorLoginRequest? request, LoginService login, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken) =>
+        Answer(await login.TwoFactorStepAsync(request, cancellationToken).ConfigureAwait(false), cookie, context);
+
+    private static async Task<IResult> RefreshAsync(SessionService sessions, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken)
+    {
+        var outcome = await sessions.RefreshAsync(cookie.Read(context), cancellationToken).ConfigureAwait(false);
+        if (outcome.Error is not null)
+        {
+            cookie.Clear(context);
+            return ProblemResults.From(outcome.Error);
+        }
+
+        cookie.Write(context, outcome.Value!);
+        return TypedResults.Ok(new AccessTokenResponse(outcome.Value!.AccessToken, outcome.Value.AccessTokenExpiresAt));
+    }
+
+    private static async Task<IResult> LogoutAsync(SessionService sessions, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken)
+    {
+        await sessions.CloseAsync(cookie.Read(context), cancellationToken).ConfigureAwait(false);
+        cookie.Clear(context);
+        return TypedResults.NoContent();
+    }
+
+    private static IResult Answer(Outcome<LoginStep> outcome, SessionCookie cookie, HttpContext context) =>
+        ProblemResults.From(outcome, step =>
+        {
+            if (step.Session is not null)
+            {
+                cookie.Write(context, step.Session);
+            }
+
+            return TypedResults.Ok(step.Result);
+        });
+}
