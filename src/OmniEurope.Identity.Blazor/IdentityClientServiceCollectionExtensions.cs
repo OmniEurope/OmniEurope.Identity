@@ -1,0 +1,42 @@
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace OmniEurope.Identity.Blazor;
+
+/// <summary>Registration of the identity client.</summary>
+public static class IdentityClientServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers the session, the authentication state, the API client and the two identity HTTP clients.
+    /// Meant for Blazor WebAssembly: the session is a singleton, one per browser tab.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <param name="configure">Sets <see cref="OmniIdentityClientOptions.ApiBaseAddress"/> and the other settings.</param>
+    public static IServiceCollection AddOmniIdentityClient(this IServiceCollection services, Action<OmniIdentityClientOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        services.AddOptions<OmniIdentityClientOptions>()
+            .Configure(configure)
+            .Validate(options => options.ApiBaseAddress is not null, "OmniIdentityClientOptions.ApiBaseAddress is required.");
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IdentitySession>();
+        services.TryAddSingleton<CurrentOrganization>();
+        services.TryAddScoped<IdentityApiClient>();
+        services.TryAddScoped<AuthenticationStateProvider, IdentityAuthenticationStateProvider>();
+        services.AddAuthorizationCore();
+        services.AddCascadingAuthenticationState();
+        services.AddTransient<BrowserCredentialsHandler>();
+        services.AddTransient<IdentityBearerHandler>();
+        services.AddHttpClient(IdentityHttpClients.Session).AddHttpMessageHandler<BrowserCredentialsHandler>();
+        services.AddHttpClient(IdentityHttpClients.Authorized)
+            .AddHttpMessageHandler<IdentityBearerHandler>()
+            .AddHttpMessageHandler<BrowserCredentialsHandler>();
+        return services;
+    }
+
+    /// <summary>Adds the access token and the current organization to the requests of one of the application's own HTTP clients.</summary>
+    /// <param name="builder">The HTTP client of the application.</param>
+    public static IHttpClientBuilder AddOmniIdentityBearer(this IHttpClientBuilder builder) =>
+        builder.AddHttpMessageHandler<IdentityBearerHandler>();
+}

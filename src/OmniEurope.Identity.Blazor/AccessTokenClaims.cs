@@ -1,0 +1,66 @@
+using System.Security.Claims;
+using System.Text.Json;
+using OmniEurope.Identity.Contracts;
+
+namespace OmniEurope.Identity.Blazor;
+
+/// <summary>Reads the claims of an access token for display. The server validates the token; the client never trusts it for security.</summary>
+internal static class AccessTokenClaims
+{
+    internal const string AuthenticationType = "OmniIdentity";
+
+    internal static ClaimsPrincipal ToPrincipal(string? accessToken)
+    {
+        if (string.IsNullOrEmpty(accessToken))
+        {
+            return new ClaimsPrincipal(new ClaimsIdentity());
+        }
+
+        var claims = ReadPayload(accessToken);
+        var identity = new ClaimsIdentity(claims, AuthenticationType, IdentityClaimTypes.Name, "role");
+        return new ClaimsPrincipal(identity);
+    }
+
+    private static List<Claim> ReadPayload(string accessToken)
+    {
+        var parts = accessToken.Split('.');
+        if (parts.Length != 3)
+        {
+            throw new FormatException("The access token is not a JSON web token.");
+        }
+
+        using var document = JsonDocument.Parse(DecodeBase64Url(parts[1]));
+        var claims = new List<Claim>();
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            AddClaims(claims, property);
+        }
+
+        return claims;
+    }
+
+    private static void AddClaims(List<Claim> claims, JsonProperty property)
+    {
+        if (property.Value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in property.Value.EnumerateArray())
+            {
+                claims.Add(new Claim(property.Name, ValueText(item)));
+            }
+
+            return;
+        }
+
+        claims.Add(new Claim(property.Name, ValueText(property.Value)));
+    }
+
+    private static string ValueText(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.GetRawText();
+
+    private static byte[] DecodeBase64Url(string segment)
+    {
+        var text = segment.Replace('-', '+').Replace('_', '/');
+        text = text.PadRight(text.Length + ((4 - (text.Length % 4)) % 4), '=');
+        return Convert.FromBase64String(text);
+    }
+}

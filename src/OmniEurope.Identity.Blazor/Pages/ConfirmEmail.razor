@@ -1,0 +1,36 @@
+@page "/account/confirm-email"
+@inject IdentityApiClient Api
+
+<section class="oe-identity oe-identity-confirm-email">
+    <h1>Confirm your e-mail address</h1>
+
+    @if (_result is null)
+    {
+        <p role="status">Checking the link.</p>
+    }
+    else if (_result.Succeeded)
+    {
+        <p role="status">Your e-mail address is confirmed.</p>
+        <p><a href="@IdentityPagePaths.Login">Sign in</a></p>
+    }
+    else
+    {
+        <p role="alert">@IdentityMessages.Describe(_result.ErrorCode)</p>
+    }
+</section>
+
+@code {
+    private IdentityCallResult? _result;
+
+    /// <summary>Token of the confirmation link.</summary>
+    [SupplyParameterFromQuery]
+    public string? Token { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _result = string.IsNullOrEmpty(Token)
+            ? new IdentityCallResult(System.Net.HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken)
+            : await Api.ConfirmEmailAsync(new ConfirmEmailRequest(Token));
+    }
+}
