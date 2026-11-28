@@ -11,6 +11,7 @@ Work in progress: nothing is published yet.
 ```csharp
 // The application's own context: call modelBuilder.ApplyOmniIdentityModel() in OnModelCreating.
 builder.Services.AddDbContext<AppDbContext>(db => db.UseNpgsql(connectionString));
+builder.Services.AddSingleton<IIdentityEmailSender, AppEmailSender>(); // confirmation is then required, see Bootstrap administrators
 builder.Services.AddOmniIdentity<AppDbContext>(options =>
 {
     options.Jwt.SigningKey = builder.Configuration["Identity:SigningKey"]; // at least 32 bytes, kept out of source control
@@ -29,7 +30,17 @@ app.MapGet("/projects", ListProjects).RequireIdentityPermission("project.read");
 ```
 
 The host refuses to start when the signing key is missing or shorter than 32 bytes, when e-mail confirmation is
-`Required` without an `IIdentityEmailSender`, or when a sender is registered without `Email.PublicBaseUrl`.
+`Required` without an `IIdentityEmailSender`, when a sender is registered without `Email.PublicBaseUrl`, or when
+`BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required.
+
+### Bootstrap administrators
+
+An address listed in `BootstrapAdministrators` becomes administrator once its account exists and the address is
+confirmed (confirmation link or password reset link), checked at confirmation, password reset, sign-in and startup.
+Each account is promoted at most once (`OmniUser.BootstrapAppliedAt`): an administrator flag removed later stays
+removed. Because whoever registers an address first owns the account, the list needs either required confirmation
+(an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
+with registration closed, an account the application creates itself must have `EmailConfirmed` set to be promoted.
 
 ### Database
 
@@ -63,8 +74,29 @@ answer 202.
 
 Administrators hold every permission. With organizations enabled, requests name their organization with the
 `X-Organization-Id` header: a non-member gets 403 before any endpoint runs, and `ICurrentOrganization.Id` tells the
-application which data to show. For one resource, call `IAuthorizationService.AuthorizeAsync(user, new
-IdentityResource("project", id), new IdentityPermissionRequirement("project.read"))` or `IIdentityAuthorization`.
+application which data to show. Inside an organization only the roles and resource grants held in that organization
+count; without the header, only the application-wide ones. For one resource, call
+`IAuthorizationService.AuthorizeAsync(user, new IdentityResource("project", id, project.OrganizationId), new
+IdentityPermissionRequirement("project.read"))` or `IIdentityAuthorization`. Pass the organization the resource
+belongs to: a resource of another organization than the request's is then always refused, so a member cannot open
+another organization's resource by its identifier.
+
+Resource grants are made, listed and revoked in the organization named by the header of the administration request
+(application-wide without it). A grant in an organization needs the user to be a member, counts only in that
+organization, and is deleted when the user is removed from it.
+
+### Organizations
+
+The creator of an organization holds the owner role there. Managing members (adding one, replacing its roles,
+removing one) needs an administrator, or in that organization:
+
+- in `None` mode, the owner role (every member holds every permission in that mode, so the permission alone would let
+  any member manage); in the other modes, the `identity.organization.manage` permission through the roles held there;
+- assigning only roles whose permissions are all among the permissions of the roles the caller holds there. An owner
+  holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
+- holding the owner role to assign the owner role, or to remove an owner or change its roles.
+
+No change may leave an organization without an owner (409 `last_owner`), administrators included.
 
 ### Passwords
 

@@ -137,15 +137,81 @@ public sealed class AdminTests
     }
 
     [Fact]
-    public async Task A_bootstrap_address_becomes_administrator_at_registration()
+    public async Task A_bootstrap_address_becomes_administrator_once_confirmed_and_only_that_address()
     {
-        await using var host = await StartAsync(new HostSettings { Identity = o => o.BootstrapAdministrators.Add("Boss@Example.test") });
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.BootstrapAdministrators.Add("Boss@Example.test") });
 
-        var boss = await host.RegisterAsync("boss@example.test");
-        var other = await host.RegisterAsync("staff@example.test");
+        var boss = await ConfirmedSignInAsync(host, "boss@example.test");
+        var other = await ConfirmedSignInAsync(host, "staff@example.test");
 
-        Assert.True(boss.IsAdministrator);
-        Assert.False(other.IsAdministrator);
+        Assert.True((await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, boss.AccessToken))).IsAdministrator);
+        Assert.False((await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, other.AccessToken))).IsAdministrator);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_bootstrap_account_is_not_promoted_even_when_confirmation_is_not_required()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            Identity = o =>
+            {
+                o.BootstrapAdministrators.Add("unproved@example.test");
+                o.RegistrationOpen = false;
+            },
+            Seed = db => SeedUserAsync(db, "unproved@example.test", emailConfirmed: false),
+        });
+
+        var session = await host.SignInAsync("unproved@example.test", register: false);
+        var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
+
+        Assert.False(me.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task A_removed_bootstrap_administrator_stays_removed_after_signing_in_again()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            WithEmailSender = true,
+            Identity = o =>
+            {
+                o.BootstrapAdministrators.Add("first@example.test");
+                o.BootstrapAdministrators.Add("second@example.test");
+            },
+        });
+        var first = await ConfirmedSignInAsync(host, "first@example.test");
+        var second = await ConfirmedSignInAsync(host, "second@example.test");
+
+        var removed = await host.SendAsync(HttpMethod.Delete, Route(IdentityRoutes.UserAdministrator, second.UserId), null, first.AccessToken);
+        var again = await host.SignInAsync("second@example.test", register: false);
+        var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, again.AccessToken));
+        var stamp = await host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == second.UserId)
+            .Select(user => user.BootstrapAppliedAt).SingleAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.False(me.IsAdministrator);
+        Assert.NotNull(stamp);
+    }
+
+    [Fact]
+    public async Task A_bootstrap_account_promoted_once_is_not_promoted_again_at_startup()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            Identity = o =>
+            {
+                o.BootstrapAdministrators.Add("demoted@example.test");
+                o.RegistrationOpen = false;
+            },
+            Seed = db => SeedUserAsync(db, "demoted@example.test", emailConfirmed: true, bootstrapAppliedAt: new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc)),
+        });
+
+        var stored = await host.WithDbAsync(db => db.Set<OmniUser>().SingleAsync(TestContext.Current.CancellationToken));
+        var session = await host.SignInAsync("demoted@example.test", register: false);
+        var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
+
+        Assert.False(stored.IsAdministrator);
+        Assert.False(me.IsAdministrator);
     }
 
     [Fact]
@@ -167,21 +233,37 @@ public sealed class AdminTests
     {
         await using var host = await StartAsync(new HostSettings
         {
-            Identity = o => o.BootstrapAdministrators.Add("existing@example.test"),
-            Seed = async db =>
+            Identity = o =>
             {
-                db.Add(new OmniUser
-                {
-                    Id = Guid.NewGuid(), Email = "existing@example.test", NormalizedEmail = "EXISTING@EXAMPLE.TEST", DisplayName = "Existing",
-                    PasswordHash = new IdentityPasswordHasher().HashPassword(Password), CreatedAt = DateTime.UtcNow,
-                });
-                await db.SaveChangesAsync();
+                o.BootstrapAdministrators.Add("existing@example.test");
+                o.RegistrationOpen = false;
             },
+            Seed = db => SeedUserAsync(db, "existing@example.test", emailConfirmed: true),
         });
 
         var stored = await host.WithDbAsync(db => db.Set<OmniUser>().SingleAsync(TestContext.Current.CancellationToken));
 
         Assert.True(stored.IsAdministrator);
+        Assert.NotNull(stored.BootstrapAppliedAt);
+    }
+
+    private static async Task<TestSession> ConfirmedSignInAsync(IdentityTestHost host, string email)
+    {
+        await host.RegisterAsync(email);
+        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token));
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
+        return await host.SignInAsync(email, register: false);
+    }
+
+    private static async Task SeedUserAsync(TestDbContext db, string email, bool emailConfirmed, DateTime? bootstrapAppliedAt = null)
+    {
+        db.Add(new OmniUser
+        {
+            Id = Guid.NewGuid(), Email = email, NormalizedEmail = email.ToUpperInvariant(), DisplayName = "Seeded",
+            PasswordHash = new IdentityPasswordHasher().HashPassword(Password), CreatedAt = DateTime.UtcNow,
+            EmailConfirmed = emailConfirmed, BootstrapAppliedAt = bootstrapAppliedAt,
+        });
+        await db.SaveChangesAsync();
     }
 
     private static string Route(string template, Guid userId) => template.Replace("{userId}", userId.ToString(), StringComparison.Ordinal);

@@ -27,6 +27,12 @@ public sealed class OmniUser
     /// <summary>True for an administrator of the whole application.</summary>
     public bool IsAdministrator { get; set; }
 
+    /// <summary>
+    /// When the bootstrap administrator list promoted this account (UTC), null if never. Once set, the bootstrap list is never
+    /// applied again to the account, so an administrator flag removed later stays removed.
+    /// </summary>
+    public DateTime? BootstrapAppliedAt { get; set; }
+
     /// <summary>True when an authenticator code is required at sign-in.</summary>
     public bool TwoFactorEnabled { get; set; }
 

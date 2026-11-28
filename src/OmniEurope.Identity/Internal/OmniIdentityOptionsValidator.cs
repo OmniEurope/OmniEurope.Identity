@@ -12,7 +12,9 @@ internal sealed class OmniIdentityOptionsValidator(IServiceProviderIsService ser
         var failures = new List<string>();
         CheckJwt(options.Jwt, failures);
         CheckDurations(options, failures);
-        CheckEmail(options.Email, services.IsService(typeof(IIdentityEmailSender)), failures);
+        var senderRegistered = services.IsService(typeof(IIdentityEmailSender));
+        CheckEmail(options.Email, senderRegistered, failures);
+        CheckBootstrap(options, senderRegistered, failures);
         if (options.Passwords.MinimumLength < 1 || options.Passwords.MinimumLength > IdentityPasswordOptions.MaximumLength)
         {
             failures.Add($"Passwords.MinimumLength must be between 1 and {IdentityPasswordOptions.MaximumLength}.");
@@ -55,6 +57,18 @@ internal sealed class OmniIdentityOptionsValidator(IServiceProviderIsService ser
         if (durations.Any(duration => duration <= TimeSpan.Zero) || options.Jwt.ClockSkew < TimeSpan.Zero || options.Sessions.Retention < TimeSpan.Zero)
         {
             failures.Add("Every lifetime, duration and interval of the identity options must be positive.");
+        }
+    }
+
+    // Open registration without required confirmation lets anyone register a bootstrap address before its owner does.
+    private static void CheckBootstrap(OmniIdentityOptions options, bool senderRegistered, List<string> failures)
+    {
+        if (options.BootstrapAdministrators.Count > 0 && options.RegistrationOpen
+            && !IdentityFeatureState.IsConfirmationRequired(options.Email.ConfirmationMode, senderRegistered))
+        {
+            failures.Add(
+                "BootstrapAdministrators is set while registration is open and e-mail confirmation is not required: anyone could register a bootstrap "
+                + "address first. Register an IIdentityEmailSender with Email.ConfirmationMode Automatic or Required, or set RegistrationOpen to false.");
         }
     }
 

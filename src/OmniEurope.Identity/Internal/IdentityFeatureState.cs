@@ -9,10 +9,12 @@ internal sealed class IdentityFeatureState(IOptions<OmniIdentityOptions> options
 {
     public bool EmailSenderRegistered { get; } = services.IsService(typeof(IIdentityEmailSender));
 
-    public bool EmailConfirmationRequired => options.Value.Email.ConfirmationMode switch
+    public bool EmailConfirmationRequired => IsConfirmationRequired(options.Value.Email.ConfirmationMode, EmailSenderRegistered);
+
+    public static bool IsConfirmationRequired(EmailConfirmationMode mode, bool senderRegistered) => mode switch
     {
         EmailConfirmationMode.Required => true,
-        EmailConfirmationMode.Automatic => EmailSenderRegistered,
+        EmailConfirmationMode.Automatic => senderRegistered,
         _ => false,
     };
 

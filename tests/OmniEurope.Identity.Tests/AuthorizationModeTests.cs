@@ -144,6 +144,71 @@ public sealed class AuthorizationModeTests
     }
 
     [Fact]
+    public async Task A_resource_of_another_organization_is_refused_even_with_the_permission_in_the_own_organization()
+    {
+        await using var host = await StartAsync(WithOrganizations(IdentityAuthorizationMode.Roles));
+        var admin = await host.SignInAdministratorAsync();
+        var alice = await host.SignInAsync("alice@example.test");
+        var bea = await host.SignInAsync("bea@example.test");
+        var bob = await host.SignInAsync("bob@example.test");
+        var mine = await host.CreateOrganizationAsync(alice, "Mine");
+        var theirs = await host.CreateOrganizationAsync(bea, "Theirs");
+        await host.AddProjectAsync(mine.Id, "a1");
+        await host.AddProjectAsync(theirs.Id, "b1");
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), new AddOrganizationMemberRequest("bob@example.test", []), alice.AccessToken)).StatusCode);
+        await host.AssignAsync(admin, bob.UserId, reader.Id, mine.Id);
+
+        var own = await host.GetAsync("/app/org-projects/a1", bob.AccessToken, mine.Id);
+        var foreign = await host.GetAsync("/app/org-projects/b1", bob.AccessToken, mine.Id);
+        var foreignWithoutScope = await host.GetAsync("/app/org-projects/b1", bob.AccessToken);
+
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, foreignWithoutScope.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_resource_grant_made_in_an_organization_counts_only_there_and_leaves_with_the_member()
+    {
+        await using var host = await StartAsync(WithOrganizations(IdentityAuthorizationMode.ResourcePermissions));
+        var admin = await host.SignInAdministratorAsync();
+        var alice = await host.SignInAsync("alice@example.test");
+        var bea = await host.SignInAsync("bea@example.test");
+        var bob = await host.SignInAsync("bob@example.test");
+        var carol = await host.SignInAsync("carol@example.test");
+        var mine = await host.CreateOrganizationAsync(alice, "Mine");
+        var theirs = await host.CreateOrganizationAsync(bea, "Theirs");
+        var addBob = new AddOrganizationMemberRequest("bob@example.test", []);
+        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(theirs.Id), addBob, bea.AccessToken)).StatusCode);
+        var grant = new ResourcePermissionGrant(bob.UserId, "project", "p1", TestAppEndpoints.ProjectRead);
+
+        var granted = await host.SendAsync(HttpMethod.Post, IdentityRoutes.ResourcePermissions, grant, admin.AccessToken, organization: mine.Id);
+        var outsider = await host.SendAsync(HttpMethod.Post, IdentityRoutes.ResourcePermissions, grant with { UserId = carol.UserId }, admin.AccessToken, organization: mine.Id);
+        var listedThere = await ReadAsync<List<ResourcePermissionGrant>>(await host.GetAsync($"{IdentityRoutes.ResourcePermissions}?userId={bob.UserId}", admin.AccessToken, mine.Id));
+        var listedWide = await ReadAsync<List<ResourcePermissionGrant>>(await host.GetAsync($"{IdentityRoutes.ResourcePermissions}?userId={bob.UserId}", admin.AccessToken));
+        var inMine = await host.GetAsync("/app/projects/p1", bob.AccessToken, mine.Id);
+        var inTheirs = await host.GetAsync("/app/projects/p1", bob.AccessToken, theirs.Id);
+        var withoutScope = await host.GetAsync("/app/projects/p1", bob.AccessToken);
+        var removed = await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(mine.Id)}/{bob.UserId}", null, alice.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
+        var afterRejoin = await host.GetAsync("/app/projects/p1", bob.AccessToken, mine.Id);
+        var remaining = await host.WithDbAsync(db => Task.FromResult(db.Set<Data.OmniResourceGrant>().Count()));
+
+        Assert.Equal(HttpStatusCode.NoContent, granted.StatusCode);
+        await AssertProblemAsync(outsider, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+        Assert.Equal(grant, Assert.Single(listedThere));
+        Assert.Empty(listedWide);
+        Assert.Equal(HttpStatusCode.OK, inMine.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, inTheirs.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, withoutScope.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, afterRejoin.StatusCode);
+        Assert.Equal(0, remaining);
+    }
+
+    [Fact]
     public async Task Resource_grants_are_unavailable_outside_the_resource_mode()
     {
         await using var host = await StartAsync(new HostSettings { Identity = o => o.AuthorizationMode = IdentityAuthorizationMode.Roles });
@@ -154,4 +219,13 @@ public sealed class AuthorizationModeTests
 
         await AssertProblemAsync(response, HttpStatusCode.BadRequest, IdentityErrorCodes.FeatureDisabled);
     }
+
+    private static HostSettings WithOrganizations(IdentityAuthorizationMode mode) => new()
+    {
+        Identity = options =>
+        {
+            options.Organizations.Enabled = true;
+            options.AuthorizationMode = mode;
+        },
+    };
 }

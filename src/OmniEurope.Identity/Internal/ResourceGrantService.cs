@@ -5,8 +5,12 @@ using OmniEurope.Identity.Data;
 
 namespace OmniEurope.Identity.Internal;
 
-/// <summary>Grants of one permission on one resource, available in the <see cref="IdentityAuthorizationMode.ResourcePermissions"/> mode.</summary>
-internal sealed class ResourceGrantService(IdentityDb db, IOptions<OmniIdentityOptions> options, TimeProvider time)
+/// <summary>
+/// Grants of one permission on one resource, available in the <see cref="IdentityAuthorizationMode.ResourcePermissions"/> mode.
+/// Every operation works in the organization of the request (the organization header), or application-wide without one: a grant
+/// made in an organization only counts in that organization and is listed and revoked with the same header.
+/// </summary>
+internal sealed class ResourceGrantService(IdentityDb db, ICurrentOrganization organization, IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
     private const int MaximumTypeLength = 100;
     private const int MaximumIdLength = 200;
@@ -18,7 +22,7 @@ internal sealed class ResourceGrantService(IdentityDb db, IOptions<OmniIdentityO
             return IdentityErrors.FeatureDisabled;
         }
 
-        return await db.ResourceGrants.AsNoTracking().Where(grant => grant.UserId == userId)
+        return await db.ResourceGrants.AsNoTracking().Where(grant => grant.UserId == userId && grant.OrganizationId == organization.Id)
             .OrderBy(grant => grant.ResourceType).ThenBy(grant => grant.ResourceId).ThenBy(grant => grant.Permission)
             .Select(grant => new ResourcePermissionGrant(grant.UserId, grant.ResourceType, grant.ResourceId, grant.Permission))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -37,12 +41,19 @@ internal sealed class ResourceGrantService(IdentityDb db, IOptions<OmniIdentityO
             return IdentityErrors.NotFound("No such user.");
         }
 
+        if (organization.Id is { } organizationId
+            && !await db.Members.AnyAsync(member => member.OrganizationId == organizationId && member.UserId == request!.UserId, cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.Validation("The user is not a member of the organization.");
+        }
+
         if (!await Matching(request!).AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             db.ResourceGrants.Add(new OmniResourceGrant
             {
                 Id = Guid.NewGuid(),
                 UserId = request!.UserId,
+                OrganizationId = organization.Id,
                 ResourceType = request.ResourceType,
                 ResourceId = request.ResourceId,
                 Permission = request.Permission,
@@ -67,7 +78,7 @@ internal sealed class ResourceGrantService(IdentityDb db, IOptions<OmniIdentityO
     }
 
     private IQueryable<OmniResourceGrant> Matching(ResourcePermissionGrant request) =>
-        db.ResourceGrants.Where(grant => grant.UserId == request.UserId && grant.ResourceType == request.ResourceType
+        db.ResourceGrants.Where(grant => grant.UserId == request.UserId && grant.OrganizationId == organization.Id && grant.ResourceType == request.ResourceType
             && grant.ResourceId == request.ResourceId && grant.Permission == request.Permission);
 
     private IdentityError? Validate(ResourcePermissionGrant? request)

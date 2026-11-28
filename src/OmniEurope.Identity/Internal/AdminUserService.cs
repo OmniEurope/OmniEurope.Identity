@@ -63,6 +63,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return UserNotFound;
         }
 
+        // BootstrapAppliedAt is kept as it is: a bootstrap address whose flag is removed here is not promoted again.
         user.IsAdministrator = administrator;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return UserProfiles.ToSummary(user);

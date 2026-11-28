@@ -47,6 +47,48 @@ public sealed class HostingTests
         await app.DisposeAsync();
     }
 
+    [Theory]
+    [InlineData(EmailConfirmationMode.Automatic, false)]
+    [InlineData(EmailConfirmationMode.Optional, true)]
+    public async Task Startup_refuses_bootstrap_administrators_with_open_registration_and_no_required_confirmation(EmailConfirmationMode mode, bool withSender)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = Build(
+            new HostSettings
+            {
+                Identity = options =>
+                {
+                    options.Email.ConfirmationMode = mode;
+                    options.BootstrapAdministrators.Add("boss@example.test");
+                },
+            },
+            connection, TimeProvider.System, withSender ? new FakeEmailSender() : null);
+
+        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("BootstrapAdministrators", failure.Message, StringComparison.Ordinal);
+        await app.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Startup_accepts_bootstrap_administrators_when_registration_is_closed_or_confirmation_required()
+    {
+        await using (var closed = await StartAsync(new HostSettings
+        {
+            Identity = options =>
+            {
+                options.BootstrapAdministrators.Add("boss@example.test");
+                options.RegistrationOpen = false;
+            },
+        }))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await closed.GetAsync(IdentityRoutes.Features)).StatusCode);
+        }
+
+        await using var confirmed = await StartAsync(new HostSettings { WithEmailSender = true, Identity = options => options.BootstrapAdministrators.Add("boss@example.test") });
+        Assert.Equal(HttpStatusCode.OK, (await confirmed.GetAsync(IdentityRoutes.Features)).StatusCode);
+    }
+
     [Fact]
     public async Task Startup_refuses_an_email_sender_without_a_public_address()
     {

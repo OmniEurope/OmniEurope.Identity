@@ -40,8 +40,11 @@ public sealed class OmniIdentityOptions
     public bool RegistrationOpen { get; set; } = true;
 
     /// <summary>
-    /// E-mail addresses that become administrators when their account exists and its address is confirmed
-    /// (or confirmation is not required), checked at registration, confirmation, sign-in and startup.
+    /// E-mail addresses that become administrators once their account exists and its address is confirmed, checked at confirmation,
+    /// password reset, sign-in and startup. Each account is promoted at most once (<see cref="OmniUser.BootstrapAppliedAt"/>), so removing
+    /// the administrator flag afterwards is final. The host refuses to start with addresses here while registration is open and e-mail
+    /// confirmation is not required; with registration closed, an account the application creates itself must have
+    /// <see cref="OmniUser.EmailConfirmed"/> set to be promoted.
     /// </summary>
     public IList<string> BootstrapAdministrators { get; } = [];
 

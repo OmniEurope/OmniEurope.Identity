@@ -5,7 +5,9 @@ public interface IIdentityAuthorization
 {
     /// <summary>
     /// True when the user holds the permission. A disabled or unknown user holds nothing; an administrator holds everything.
-    /// With organizations enabled and an organization given, the user must be a member of it.
+    /// With organizations enabled and an organization given, the user must be a member of it, and only the roles and resource grants
+    /// held in that organization count (without an organization, only the application-wide ones). A resource carrying an
+    /// <see cref="IdentityResource.OrganizationId"/> other than the given organization is always refused, administrators excepted.
     /// </summary>
     /// <param name="userId">User identifier.</param>
     /// <param name="permission">Declared permission key.</param>
