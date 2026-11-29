@@ -1,0 +1,100 @@
+using System.Net;
+using System.Threading.Channels;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using OmniEurope.Identity.Contracts;
+using OmniEurope.Identity.Data;
+using OmniEurope.Identity.Internal;
+using OmniEurope.Identity.Tests.Infrastructure;
+using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
+
+namespace OmniEurope.Identity.Tests;
+
+/// <summary>The background cleanup runs on the fake clock's ticks, deletes ended sessions and survives a failing run.</summary>
+public sealed class SessionCleanupServiceTests
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromDays(8);
+
+    [Fact]
+    public async Task Each_tick_of_the_interval_deletes_the_ended_sessions_and_logs_the_count()
+    {
+        var logs = new CleanupLogs();
+        await using var host = await StartAsync(EnabledCleanup(logs));
+        var gone = await host.SignInAsync("gone@example.test");
+        await host.SendAsync(HttpMethod.Post, IdentityRoutes.Logout, cookie: gone.Cookie, guard: true);
+        Assert.Equal(1, await CountSessionsAsync(host));
+
+        host.Time.Advance(Interval);
+        var entry = await logs.NextAsync();
+
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Equal("Identity cleanup deleted 2 ended sessions and tokens.", entry.Message);
+        Assert.Equal(0, await CountSessionsAsync(host));
+    }
+
+    [Fact]
+    public async Task A_failing_run_is_logged_and_the_next_tick_runs_again_while_the_host_keeps_serving()
+    {
+        var logs = new CleanupLogs();
+        await using var host = await StartAsync(EnabledCleanup(logs));
+        await host.WithDbAsync(db =>
+        {
+            // The table the cleanup reads first disappears, the way a database that is briefly unavailable fails a query.
+            var dropRefreshTokens = "DROP TABLE \"" + db.Model.FindEntityType(typeof(OmniRefreshToken))!.GetTableName() + "\"";
+            return db.Database.ExecuteSqlRawAsync(dropRefreshTokens, TestContext.Current.CancellationToken);
+        });
+
+        host.Time.Advance(Interval);
+        var first = await logs.NextAsync();
+        host.Time.Advance(Interval);
+        var second = await logs.NextAsync();
+
+        foreach (var entry in new[] { first, second })
+        {
+            Assert.Equal(LogLevel.Error, entry.Level);
+            Assert.Equal("Identity cleanup failed; it runs again at the next interval.", entry.Message);
+            Assert.IsType<SqliteException>(entry.Exception);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Features)).StatusCode);
+    }
+
+    private static HostSettings EnabledCleanup(CleanupLogs logs) => new()
+    {
+        Services = services => services.AddSingleton<ILoggerProvider>(logs),
+        Identity = options =>
+        {
+            options.Sessions.CleanupEnabled = true;
+            options.Sessions.CleanupInterval = Interval;
+        },
+    };
+
+    private static Task<int> CountSessionsAsync(IdentityTestHost host) =>
+        host.WithDbAsync(db => db.Set<OmniSession>().CountAsync(TestContext.Current.CancellationToken));
+
+    /// <summary>Hands over the entries of the cleanup service one at a time, so a test waits for a run instead of sleeping.</summary>
+    private sealed class CleanupLogs : ILoggerProvider
+    {
+        private readonly Channel<CapturedLog> entries = Channel.CreateUnbounded<CapturedLog>();
+
+        public async Task<CapturedLog> NextAsync() =>
+            await entries.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        public ILogger CreateLogger(string categoryName) => new Logger(categoryName == typeof(SessionCleanupService).FullName ? entries.Writer : null);
+
+        public void Dispose() => entries.Writer.TryComplete();
+
+        private sealed class Logger(ChannelWriter<CapturedLog>? writer) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => writer is not null;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                writer?.TryWrite(new CapturedLog(string.Empty, logLevel, formatter(state, exception), exception));
+        }
+    }
+}
