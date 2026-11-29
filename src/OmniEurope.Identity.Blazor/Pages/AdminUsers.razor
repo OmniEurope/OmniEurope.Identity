@@ -8,7 +8,7 @@
     <form role="search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
         <label for="oe-identity-user-search">Search by e-mail address or name</label>
         <input id="oe-identity-user-search" type="search" @bind="_search" />
-        <button type="submit" aria-busy="@_busy" disabled="@_busy">Search</button>
+        <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Search</button>
     </form>
 
     @if (_page is not null)

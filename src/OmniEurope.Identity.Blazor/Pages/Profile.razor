@@ -5,11 +5,12 @@
 <section class="oe-identity oe-identity-profile">
     <h1>Your account</h1>
 
-    @if (_profile is null)
+    @* A refused profile shows only its alert below, not a loading status that never ends. *@
+    @if (_profile is null && _error is null)
     {
         <p role="status">Loading.</p>
     }
-    else
+    else if (_profile is not null)
     {
         <section aria-labelledby="oe-identity-profile-name">
             <h2 id="oe-identity-profile-name">Profile</h2>
@@ -19,7 +20,7 @@
                     <label for="oe-identity-display-name">Display name</label>
                     <InputText id="oe-identity-display-name" autocomplete="name" required @bind-Value="_name.Value" />
                 </p>
-                <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Save</button></p>
+                <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Save</button></p>
             </EditForm>
         </section>
 
@@ -34,7 +35,7 @@
                     <label for="oe-identity-new-password">New password</label>
                     <InputText id="oe-identity-new-password" type="password" autocomplete="new-password" required @bind-Value="_password.Next" />
                 </p>
-                <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Change the password</button></p>
+                <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Change the password</button></p>
             </EditForm>
         </section>
 

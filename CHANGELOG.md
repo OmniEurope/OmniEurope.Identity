@@ -5,6 +5,19 @@ project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Security
+
+- Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
+  token is dropped and the user stays signed out.
+
+### Fixed
+
+- Blazor client: a renewal refused or answered after a sign-in no longer clears or replaces the token of that sign-in.
+- Blazor client: a disposed session never calls the server again, and a refused renewal cancels the scheduled one.
+- Blazor client: busy buttons render `aria-busy="true"` while a call is in flight and `aria-busy="false"` at rest.
+- Blazor client: `RedirectToLogin` without a cascading authentication state fails at initialization with its own
+  message; the profile page no longer shows "Loading." next to the reason a refused profile gives.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

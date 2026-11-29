@@ -20,13 +20,13 @@ public sealed class ConfirmEmailPageErrorTests : BunitContext
         page.Find("#oe-identity-password").Change("correct horse battery");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.True(page.Find("button").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         confirmed.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken));
 
         page.WaitForAssertion(() => Assert.Equal("This link is wrong, already used or expired.", page.Find("[role=alert]").TextContent));
         Assert.Empty(page.FindAll($"a[href='{IdentityPagePaths.ForgotPassword}']"));
         Assert.NotNull(page.Find("form"));
         Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
-        Assert.False(page.Find("button").HasAttribute("disabled"));
+        BusyButton.AssertIdle(page.Find("button"));
     }
 }

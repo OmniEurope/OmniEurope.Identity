@@ -55,7 +55,7 @@
             <form @onsubmit="AddAsync" @onsubmit:preventDefault>
                 <label for="oe-identity-member-email">Add a member by e-mail address</label>
                 <input id="oe-identity-member-email" type="email" required @bind="_newMember" />
-                <button type="submit" aria-busy="@_busy" disabled="@_busy">Add</button>
+                <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Add</button>
             </form>
         </section>
     }
@@ -65,7 +65,7 @@
         <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
             <label for="oe-identity-organization-name">Name</label>
             <input id="oe-identity-organization-name" required @bind="_newName" />
-            <button type="submit" aria-busy="@_busy" disabled="@_busy">Create</button>
+            <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Create</button>
         </form>
     </section>
 

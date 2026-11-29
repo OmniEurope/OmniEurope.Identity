@@ -68,6 +68,38 @@ public sealed class LoginPageFeatureTests : BunitContext
         Assert.Contains("\"code\":\"000000\"", server.SentTo(IdentityRoutes.LoginTwoFactor).Body, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Each_step_announces_its_button_as_busy_while_its_call_is_in_flight()
+    {
+        var login = PageServer.Pending();
+        var code = PageServer.Pending();
+        PageServer.Use(this, (_, route) => route switch
+        {
+            IdentityRoutes.Features => PageServer.Answer(FakeIdentityServer.Json(Features)),
+            IdentityRoutes.Login => login.Task,
+            IdentityRoutes.LoginTwoFactor => code.Task,
+            _ => null,
+        });
+        var page = Render<Login>();
+        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#oe-identity-password").Change("correct horse");
+        BusyButton.AssertIdle(page.Find("button"));
+
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
+        login.SetResult(FakeIdentityServer.Json(new LoginResult(null, null, true, "step")));
+        page.WaitForElement("#oe-identity-code").Change("000000");
+        BusyButton.AssertIdle(page.Find("button"));
+
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
+        code.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidTwoFactorCode));
+        page.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", page.Find("[role=alert]").TextContent));
+        BusyButton.AssertIdle(page.Find("button"));
+    }
+
     // Null features: the features route is not served (404), as when the call fails.
     private FakeIdentityServer Serve(IdentityFeatures? features) =>
         PageServer.Use(this, (_, route) => route == IdentityRoutes.Features && features is not null ? PageServer.Answer(FakeIdentityServer.Json(features)) : null);

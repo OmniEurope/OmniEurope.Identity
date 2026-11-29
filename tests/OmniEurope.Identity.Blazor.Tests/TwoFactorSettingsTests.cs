@@ -19,9 +19,10 @@ public sealed class TwoFactorSettingsTests : BunitContext
         var settings = RenderSettings(enabled: false);
         Assert.Contains("The authenticator is off.", settings.Markup, StringComparison.Ordinal);
 
+        BusyButton.AssertIdle(settings.Find("button"));
         settings.Find("button").Click();
 
-        settings.WaitForAssertion(() => Assert.True(settings.Find("button").HasAttribute("disabled")));
+        settings.WaitForAssertion(() => BusyButton.AssertBusy(settings.Find("button")));
         setup.SetResult(FakeIdentityServer.Json(Setup));
 
         settings.WaitForAssertion(() => Assert.Equal(Setup.SharedKey, settings.FindAll("dd code")[0].TextContent));
@@ -103,7 +104,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         Assert.Equal(Setup.SharedKey, settings.FindAll("dd code")[0].TextContent);
         Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-code").GetAttribute("value") ?? string.Empty);
         Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-current-password").GetAttribute("value") ?? string.Empty);
-        Assert.False(settings.Find("button[type=submit]").HasAttribute("disabled"));
+        BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         Assert.Empty(settings.FindAll(".oe-identity-recovery-codes"));
         Assert.Equal(0, _changed);
     }
@@ -135,13 +136,13 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.Find("#oe-identity-two-factor-password").Change("correct horse");
         settings.Find("form").Submit();
 
-        settings.WaitForAssertion(() => Assert.True(settings.Find("button[type=submit]").HasAttribute("disabled")));
+        settings.WaitForAssertion(() => BusyButton.AssertBusy(settings.Find("button[type=submit]")));
         disabled.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 
         settings.WaitForAssertion(() => Assert.Equal(1, _changed));
         Assert.Contains("\"password\":\"correct horse\"", server.SentTo(IdentityRoutes.TwoFactorDisable).Body, StringComparison.Ordinal);
         Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-password").GetAttribute("value") ?? string.Empty);
-        Assert.False(settings.Find("button[type=submit]").HasAttribute("disabled"));
+        BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         Assert.Empty(settings.FindAll("[role=alert]"));
     }
 

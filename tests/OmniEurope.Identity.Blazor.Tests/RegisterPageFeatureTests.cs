@@ -74,12 +74,12 @@ public sealed class RegisterPageFeatureTests : BunitContext
 
         Fill(page);
 
-        page.WaitForAssertion(() => Assert.True(page.Find("button").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         registered.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.WeakPassword));
 
         page.WaitForAssertion(() => Assert.Equal("This password is too weak.", page.Find("[role=alert]").TextContent));
         Assert.NotNull(page.Find("form"));
-        Assert.False(page.Find("button").HasAttribute("disabled"));
+        BusyButton.AssertIdle(page.Find("button"));
         Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
         Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
         Assert.Empty(page.FindAll("[role=status]"));

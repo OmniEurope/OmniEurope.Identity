@@ -32,17 +32,20 @@ public sealed class IdentitySessionTests
     [Fact]
     public async Task A_renewal_answered_after_a_sign_out_does_not_sign_the_user_back_in()
     {
+        var received = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         var clock = ClientHarness.NewClock();
         var server = new FakeIdentityServer(async (_, _) =>
         {
+            received.TrySetResult();
             await release.Task;
             return FakeIdentityServer.Json(new AccessTokenResponse(FirstToken, clock.GetUtcNow().AddMinutes(15)));
         });
         using var harness = new ClientHarness(server, clock);
 
         var pending = harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        // Signs out once the server holds the refresh request, never before the renewal has sent it.
+        await received.Task.WaitAsync(TestContext.Current.CancellationToken);
         harness.Session.SignedOut();
         release.SetResult();
         var token = await pending;

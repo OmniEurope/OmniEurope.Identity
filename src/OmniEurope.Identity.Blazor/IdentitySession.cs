@@ -23,9 +23,11 @@ public sealed class IdentitySession : IDisposable
     private string? _accessToken;
     private DateTimeOffset _expiresAt;
     private bool _signedOut;
+    private bool _disposed;
 
-    // Incremented at each sign-out, so a renewal that was already in flight cannot sign the user back in when it answers.
-    private int _signOutCount;
+    // Incremented each time the held token is stored or forgotten. A renewal reads it when it starts and changes nothing
+    // when it answers after a sign-in or a sign-out it did not see: it can neither sign the user back in nor end a newer session.
+    private int _generation;
 
     /// <summary>Creates the session.</summary>
     /// <param name="httpClientFactory">Factory of the <see cref="IdentityHttpClients.Session"/> client.</param>
@@ -85,7 +87,9 @@ public sealed class IdentitySession : IDisposable
     {
         lock (_gate)
         {
-            return _renewal ??= RunRenewalAsync();
+            // The generation is read here, under the lock, before the renewal yields: a sign-out that lands before the
+            // renewal resumes is seen when it answers.
+            return _renewal ??= RunRenewalAsync(_generation);
         }
     }
 
@@ -105,9 +109,8 @@ public sealed class IdentitySession : IDisposable
         {
             _accessToken = null;
             _signedOut = true;
-            _signOutCount++;
-            _renewalTimer?.Dispose();
-            _renewalTimer = null;
+            _generation++;
+            StopRenewalTimer();
         }
 
         Changed?.Invoke();
@@ -118,20 +121,21 @@ public sealed class IdentitySession : IDisposable
     {
         lock (_gate)
         {
-            _renewalTimer?.Dispose();
-            _renewalTimer = null;
+            // A renewal still in flight may answer later: it schedules nothing once the session is disposed.
+            _disposed = true;
+            StopRenewalTimer();
         }
     }
 
     private bool IsFresh() => _accessToken is not null && _timeProvider.GetUtcNow() < _expiresAt - _options.RenewBeforeExpiry;
 
-    private async Task<bool> RunRenewalAsync()
+    private async Task<bool> RunRenewalAsync(int generation)
     {
         // Never complete synchronously: the shared task must be stored before it clears itself.
         await Task.Yield();
         try
         {
-            return await RequestRenewalAsync().ConfigureAwait(false);
+            return await RequestRenewalAsync(generation).ConfigureAwait(false);
         }
         finally
         {
@@ -142,25 +146,29 @@ public sealed class IdentitySession : IDisposable
         }
     }
 
-    private async Task<bool> RequestRenewalAsync()
+    private async Task<bool> RequestRenewalAsync(int generation)
     {
-        int signOutsBefore;
-        lock (_gate)
-        {
-            signOutsBefore = _signOutCount;
-        }
-
         var client = _httpClientFactory.CreateClient(IdentityHttpClients.Session);
         using var request = new HttpRequestMessage(HttpMethod.Post, _options.RouteUri(IdentityRoutes.Refresh));
         request.Headers.Add(IdentityRoutes.SessionGuardHeader, "1");
         using var response = await client.SendAsync(request).ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest or HttpStatusCode.Forbidden)
         {
-            var hadSession = HasAccessToken;
+            bool hadSession;
             lock (_gate)
             {
+                if (_generation != generation)
+                {
+                    // Signed in or out while this renewal was in flight: that newer state stands.
+                    return false;
+                }
+
+                hadSession = _accessToken is not null;
                 _accessToken = null;
                 _signedOut = true;
+                _generation++;
+                // No token is held any more: the renewal scheduled for the ended one must not call the server.
+                StopRenewalTimer();
             }
 
             if (hadSession)
@@ -174,15 +182,16 @@ public sealed class IdentitySession : IDisposable
         response.EnsureSuccessStatusCode();
         var token = await response.Content.ReadFromJsonAsync<AccessTokenResponse>().ConfigureAwait(false)
             ?? throw new InvalidOperationException("The renewal answered no access token.");
-        var wasSignedIn = HasAccessToken;
+        bool wasSignedIn;
         lock (_gate)
         {
-            if (_signOutCount != signOutsBefore)
+            if (_generation != generation)
             {
-                // Signed out while this renewal was in flight: its token is dropped.
+                // Signed in or out while this renewal was in flight: its token is dropped.
                 return false;
             }
 
+            wasSignedIn = _accessToken is not null;
             Store(token.AccessToken, token.ExpiresAt);
         }
 
@@ -212,13 +221,12 @@ public sealed class IdentitySession : IDisposable
 
     private void RetryRenewalLater()
     {
-        if (_accessToken is null || _timeProvider.GetUtcNow() >= _expiresAt)
+        if (_disposed || _accessToken is null || _timeProvider.GetUtcNow() >= _expiresAt)
         {
             return;
         }
 
-        _renewalTimer?.Dispose();
-        _renewalTimer = _timeProvider.CreateTimer(_ => _ = RenewInBackgroundAsync(), null, RenewalRetryDelay, Timeout.InfiniteTimeSpan);
+        StartRenewalTimer(RenewalRetryDelay);
     }
 
     private void Store(string accessToken, DateTimeOffset expiresAt)
@@ -228,19 +236,36 @@ public sealed class IdentitySession : IDisposable
             _accessToken = accessToken;
             _expiresAt = expiresAt;
             _signedOut = false;
+            _generation++;
             ScheduleRenewal();
         }
     }
 
     private void ScheduleRenewal()
     {
-        _renewalTimer?.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
         var jitter = _options.RenewalJitter > TimeSpan.Zero ? _options.RenewalJitter * Random.Shared.NextDouble() : TimeSpan.Zero;
         var due = _expiresAt - _options.RenewBeforeExpiry - jitter - _timeProvider.GetUtcNow();
         due = due < TimeSpan.Zero ? TimeSpan.Zero : due;
         // Timers refuse very long delays; a token that lives longer is simply renewed earlier than needed.
         due = due > MaxRenewalDelay ? MaxRenewalDelay : due;
 
+        StartRenewalTimer(due);
+    }
+
+    private void StartRenewalTimer(TimeSpan due)
+    {
+        StopRenewalTimer();
         _renewalTimer = _timeProvider.CreateTimer(_ => _ = RenewInBackgroundAsync(), null, due, Timeout.InfiniteTimeSpan);
+    }
+
+    private void StopRenewalTimer()
+    {
+        _renewalTimer?.Dispose();
+        _renewalTimer = null;
     }
 }

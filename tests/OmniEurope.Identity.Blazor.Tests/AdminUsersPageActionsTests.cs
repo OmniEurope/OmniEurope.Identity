@@ -165,13 +165,13 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
         var pending = Pager(page, "Next").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.True(page.Find("form[role=search] button").HasAttribute("aria-busy")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("form[role=search] button")));
         Assert.All(page.FindAll("button"), button => Assert.True(button.HasAttribute("disabled")));
 
         answer.SetResult(FakeIdentityServer.Json(new PagedResult<UserSummary>([Ada, Bob], 60)));
         await pending;
 
-        page.WaitForAssertion(() => Assert.False(page.Find("form[role=search] button").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertIdle(page.Find("form[role=search] button")));
         Assert.False(Pager(page, "Previous").HasAttribute("disabled"));
     }
 

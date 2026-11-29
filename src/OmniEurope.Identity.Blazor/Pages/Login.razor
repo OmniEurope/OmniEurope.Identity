@@ -17,7 +17,7 @@
                 <label for="oe-identity-password">Password</label>
                 <InputText id="oe-identity-password" type="password" autocomplete="current-password" required @bind-Value="_credentials.Password" />
             </p>
-            <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Sign in</button></p>
+            <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Sign in</button></p>
         </EditForm>
         <nav aria-label="Account">
             <ul>
@@ -40,7 +40,7 @@
                 <label for="oe-identity-code">Code</label>
                 <InputText id="oe-identity-code" autocomplete="one-time-code" required @bind-Value="_second.Code" />
             </p>
-            <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Continue</button></p>
+            <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Continue</button></p>
         </EditForm>
     }
 

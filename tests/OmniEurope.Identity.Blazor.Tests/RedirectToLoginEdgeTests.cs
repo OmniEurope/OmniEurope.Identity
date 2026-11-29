@@ -26,7 +26,7 @@ public sealed class RedirectToLoginEdgeTests : BunitContext
     }
 
     [Fact]
-    public void Without_an_authentication_state_it_does_not_navigate_and_the_view_reports_the_missing_cascade()
+    public void Without_an_authentication_state_it_fails_at_initialization_with_its_own_message_and_does_not_navigate()
     {
         Services.AddOptions<OmniIdentityClientOptions>().Configure(options => options.ApiBaseAddress = ClientHarness.Api);
         Services.AddAuthorizationCore();
@@ -35,7 +35,6 @@ public sealed class RedirectToLoginEdgeTests : BunitContext
 
         var error = Assert.Throws<InvalidOperationException>(() => Render<RedirectToLogin>());
 
-        Assert.Contains("Task<AuthenticationState>", error.Message, StringComparison.Ordinal);
-        Assert.Equal(navigation.BaseUri + "projects/7", navigation.Uri);
+        Assert.StartsWith("RedirectToLogin needs a cascading Task<AuthenticationState>", error.Message, StringComparison.Ordinal);        Assert.Equal(navigation.BaseUri + "projects/7", navigation.Uri);
     }
 }
