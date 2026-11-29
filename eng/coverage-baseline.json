@@ -12,11 +12,6 @@
       "branches": 2
     },
     {
-      "file": "src/OmniEurope.Identity.Blazor/IdentityAdminClient.cs",
-      "lines": 9,
-      "branches": 3
-    },
-    {
       "file": "src/OmniEurope.Identity.Blazor/IdentityApiClient.cs",
       "lines": 1,
       "branches": 2
@@ -37,11 +32,6 @@
       "branches": 1
     },
     {
-      "file": "src/OmniEurope.Identity.Blazor/IdentityOrganizationClient.cs",
-      "lines": 3,
-      "branches": 0
-    },
-    {
       "file": "src/OmniEurope.Identity.Blazor/IdentitySession.cs",
       "lines": 2,
       "branches": 8
@@ -55,21 +45,6 @@
       "file": "src/OmniEurope.Identity.Blazor/OmniIdentityClientOptions.cs",
       "lines": 2,
       "branches": 3
-    },
-    {
-      "file": "src/OmniEurope.Identity.Blazor/Pages/AdminRoles.razor",
-      "lines": 49,
-      "branches": 26
-    },
-    {
-      "file": "src/OmniEurope.Identity.Blazor/Pages/AdminUsers.razor",
-      "lines": 20,
-      "branches": 16
-    },
-    {
-      "file": "src/OmniEurope.Identity.Blazor/Pages/Organizations.razor",
-      "lines": 46,
-      "branches": 28
     },
     {
       "file": "src/OmniEurope.Identity/Endpoints/CurrentUser.cs",
