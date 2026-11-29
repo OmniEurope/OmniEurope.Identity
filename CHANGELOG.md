@@ -5,6 +5,8 @@ project uses Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+
 ### Added
 
 - Solution skeleton and the `OmniEurope.Identity.Contracts` package: requests, responses, routes, error codes and claim types.

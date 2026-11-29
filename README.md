@@ -13,7 +13,7 @@ The front end never references the server package, so no database or hashing cod
 
 ## Status
 
-Version 1.0.0 is in development and not published yet.
+Version 1.0.0 is the first release.
 
 ## Security model
 
