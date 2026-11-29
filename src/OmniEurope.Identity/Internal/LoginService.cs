@@ -81,7 +81,7 @@ internal sealed class LoginService(
             return IdentityErrors.LockedOut;
         }
 
-        if (!await twoFactor.VerifyLoginCodeAsync(user, request?.Code, cancellationToken).ConfigureAwait(false))
+        if (!await twoFactor.VerifyLoginCodeAsync(user, request!.Code, cancellationToken).ConfigureAwait(false))
         {
             return await lockout.RecordFailureAsync(user.Id, cancellationToken).ConfigureAwait(false) ? IdentityErrors.InvalidTwoFactorCode : IdentityErrors.LockedOut;
         }

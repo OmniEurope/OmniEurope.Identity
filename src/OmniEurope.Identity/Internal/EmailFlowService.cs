@@ -109,7 +109,7 @@ internal sealed class EmailFlowService(
             return IdentityErrors.InvalidToken;
         }
 
-        var wrongPassword = await PasswordChecks.VerifyAsync(hasher, lockout, user, request?.Password, cancellationToken).ConfigureAwait(false);
+        var wrongPassword = await PasswordChecks.VerifyAsync(hasher, lockout, user, request!.Password, cancellationToken).ConfigureAwait(false);
         if (wrongPassword is not null)
         {
             return wrongPassword;

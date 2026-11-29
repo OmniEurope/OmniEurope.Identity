@@ -21,11 +21,13 @@ public sealed class SessionCleanupServiceTests
     public async Task Each_tick_of_the_interval_deletes_the_ended_sessions_and_logs_the_count()
     {
         var logs = new CleanupLogs();
-        await using var host = await StartAsync(EnabledCleanup(logs));
+        var clock = new CleanupClock();
+        await using var host = await StartAsync(EnabledCleanup(logs, clock));
         var gone = await host.SignInAsync("gone@example.test");
         await host.SendAsync(HttpMethod.Post, IdentityRoutes.Logout, cookie: gone.Cookie, guard: true);
         Assert.Equal(1, await CountSessionsAsync(host));
 
+        await clock.TimerCreatedAsync();
         host.Time.Advance(Interval);
         var entry = await logs.NextAsync();
 
@@ -38,7 +40,8 @@ public sealed class SessionCleanupServiceTests
     public async Task A_failing_run_is_logged_and_the_next_tick_runs_again_while_the_host_keeps_serving()
     {
         var logs = new CleanupLogs();
-        await using var host = await StartAsync(EnabledCleanup(logs));
+        var clock = new CleanupClock();
+        await using var host = await StartAsync(EnabledCleanup(logs, clock));
         await host.WithDbAsync(db =>
         {
             // The table the cleanup reads first disappears, the way a database that is briefly unavailable fails a query.
@@ -46,6 +49,7 @@ public sealed class SessionCleanupServiceTests
             return db.Database.ExecuteSqlRawAsync(dropRefreshTokens, TestContext.Current.CancellationToken);
         });
 
+        await clock.TimerCreatedAsync();
         host.Time.Advance(Interval);
         var first = await logs.NextAsync();
         host.Time.Advance(Interval);
@@ -61,9 +65,13 @@ public sealed class SessionCleanupServiceTests
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Features)).StatusCode);
     }
 
-    private static HostSettings EnabledCleanup(CleanupLogs logs) => new()
+    private static HostSettings EnabledCleanup(CleanupLogs logs, CleanupClock clock) => new()
     {
-        Services = services => services.AddSingleton<ILoggerProvider>(logs),
+        Services = services =>
+        {
+            services.AddSingleton<ILoggerProvider>(logs);
+            clock.Register(services);
+        },
         Identity = options =>
         {
             options.Sessions.CleanupEnabled = true;
@@ -95,6 +103,45 @@ public sealed class SessionCleanupServiceTests
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
                 writer?.TryWrite(new CapturedLog(string.Empty, logLevel, formatter(state, exception), exception));
+        }
+    }
+
+    /// <summary>
+    /// Wraps the host clock to report when the cleanup creates its periodic timer: the background service starts on its own thread, so a
+    /// tick advanced before the timer exists would be lost and the wait for its run would time out.
+    /// </summary>
+    private sealed class CleanupClock
+    {
+        private readonly TaskCompletionSource created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task TimerCreatedAsync() => created.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        public void Register(IServiceCollection services)
+        {
+            var inner = (TimeProvider)services.Last(descriptor => descriptor.ServiceType == typeof(TimeProvider)).ImplementationInstance!;
+            services.AddSingleton<TimeProvider>(new SignalingTimeProvider(inner, created));
+        }
+
+        private sealed class SignalingTimeProvider(TimeProvider inner, TaskCompletionSource created) : TimeProvider
+        {
+            public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
+
+            public override long TimestampFrequency => inner.TimestampFrequency;
+
+            public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+            public override long GetTimestamp() => inner.GetTimestamp();
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                var timer = inner.CreateTimer(callback, state, dueTime, period);
+                if (period == Interval)
+                {
+                    created.TrySetResult();
+                }
+
+                return timer;
+            }
         }
     }
 }

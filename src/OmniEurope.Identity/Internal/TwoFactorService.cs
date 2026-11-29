@@ -65,7 +65,7 @@ internal sealed class TwoFactorService(
             return wrongPassword;
         }
 
-        if (!await VerifyTotpAsync(user, request?.Code, cancellationToken).ConfigureAwait(false))
+        if (!await VerifyTotpAsync(user, request!.Code, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidTwoFactorCode;
         }
