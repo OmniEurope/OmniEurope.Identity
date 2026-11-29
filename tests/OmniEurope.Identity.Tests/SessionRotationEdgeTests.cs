@@ -124,6 +124,34 @@ public sealed class SessionRotationEdgeTests
         await AssertProblemAsync(await Refresh(host, CookieOf(holder)!.Value), HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
     }
 
+    [Fact]
+    public async Task A_retry_within_the_grace_that_loses_the_move_to_a_concurrent_retry_gets_only_an_access_token()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(new HostSettings { Services = hook.Register });
+        var session = await host.SignInAsync("two-retries@example.test");
+        Assert.NotNull(CookieOf(await Refresh(host, session.Cookie)));
+        host.Time.Advance(TimeSpan.FromSeconds(5));
+        HttpResponseMessage? winner = null;
+        // A second retry of the same exchanged token replaces the successor after this retry read it, before this retry moves the token.
+        hook.Arm(CommandHook.Updates("refresh_tokens", "ReplacedByTokenId"), async () => winner = await Refresh(host, session.Cookie));
+
+        var loser = await Refresh(host, session.Cookie);
+
+        Assert.Equal(1, hook.Fired);
+        Assert.NotNull(winner);
+        Assert.Equal(HttpStatusCode.OK, winner.StatusCode);
+        var winnerCookie = CookieOf(winner)!.Value;
+        var loserAccess = await ReadAsync<AccessTokenResponse>(loser);
+        Assert.Null(CookieOf(loser));
+        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, loserAccess.AccessToken)).StatusCode);
+        // The loser's replacement was never handed out: it is deleted, and the winner's token is the only live one.
+        Assert.Equal([SecureTokens.Hash(winnerCookie)], await LiveRefreshTokenHashesAsync(host));
+        Assert.Equal(3, await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken)));
+        Assert.Null(await RevokedAtAsync(host));
+        Assert.Equal(HttpStatusCode.OK, (await Refresh(host, winnerCookie)).StatusCode);
+    }
+
     private static Task<HttpResponseMessage> Refresh(IdentityTestHost host, string cookie) =>
         host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: cookie, guard: true);
 
