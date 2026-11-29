@@ -35,6 +35,7 @@ public sealed class RedirectToLoginEdgeTests : BunitContext
 
         var error = Assert.Throws<InvalidOperationException>(() => Render<RedirectToLogin>());
 
-        Assert.StartsWith("RedirectToLogin needs a cascading Task<AuthenticationState>", error.Message, StringComparison.Ordinal);        Assert.Equal(navigation.BaseUri + "projects/7", navigation.Uri);
+        Assert.StartsWith("RedirectToLogin needs a cascading Task<AuthenticationState>", error.Message, StringComparison.Ordinal);
+        Assert.Equal(navigation.BaseUri + "projects/7", navigation.Uri);
     }
 }
