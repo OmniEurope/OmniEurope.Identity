@@ -149,7 +149,9 @@ foreach ($exception in $exceptions | Where-Object { $_.method }) {
 }
 
 if ($failures.Count -gt 0) {
-    throw ("CRAP gate failed ($($failures.Count)):`n  " + ($failures -join "`n  "))
+    # Plain text on the error stream, then a failing exit code: a thrown message is wrapped to the console width.
+    [Console]::Error.WriteLine("CRAP gate failed ($($failures.Count)):`n  " + ($failures -join "`n  "))
+    exit 1
 }
 
 $top = $entries | Sort-Object Score -Descending | Select-Object -First 1

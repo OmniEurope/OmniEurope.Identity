@@ -166,7 +166,8 @@ foreach ($file in $gaps.Keys) {
 
 if ($UpdateBaseline) {
     if ($failures.Count -gt 0) {
-        throw ("The baseline cannot absorb these gaps ($($failures.Count)):`n  " + ($failures -join "`n  "))
+        [Console]::Error.WriteLine("The baseline cannot absorb these gaps ($($failures.Count)):`n  " + ($failures -join "`n  "))
+        exit 1
     }
     $files = @($gaps.Keys | Where-Object { -not $admitted.Contains($_) } | ForEach-Object {
         [ordered]@{ file = $_; lines = $gaps[$_].lines; branches = $gaps[$_].branches }
@@ -221,7 +222,9 @@ if ($branchRate -lt $MinimumBranchRate) {
 }
 
 if ($failures.Count -gt 0) {
-    throw ("Coverage gate failed ($($failures.Count)):`n  " + ($failures -join "`n  "))
+    # Plain text on the error stream, then a failing exit code: a thrown message is wrapped to the console width.
+    [Console]::Error.WriteLine("Coverage gate failed ($($failures.Count)):`n  " + ($failures -join "`n  "))
+    exit 1
 }
 
 Write-Host ('Coverage gate passed: {0} tests, {1} files from {2} report(s), lines {3:P2}, branches {4:P2}; {5} file(s) in the baseline, {6} admitted exception(s).' -f

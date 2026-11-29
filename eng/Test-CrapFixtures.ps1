@@ -31,7 +31,9 @@ function Assert-Rejected([string]$name, [string]$reason, [int]$expectedReports =
     if ($run.Code -eq 0) {
         throw "The CRAP gate accepted the $name fixture."
     }
-    if (-not $run.Output.Contains($reason)) {
+    # A thrown message comes back wrapped to the console width, with colour codes and a gutter: compare the words only.
+    $words = ($run.Output -replace '\x1b\[[0-9;?]*[A-Za-z]', '' -replace '\s\|\s', ' ' -replace '\s+', ' ')
+    if (-not $words.Contains($reason)) {
         throw "The CRAP gate rejected the $name fixture for another reason than '$reason':`n$($run.Output)"
     }
 }
