@@ -66,7 +66,7 @@ public sealed class IdentityAdministrationClientsTests
             [("GET", "/api/identity/admin/resource-permissions"), ("POST", "/api/identity/admin/resource-permissions"), ("DELETE", "/api/identity/admin/resource-permissions")],
             server.Requests.Select(request => (request.Method.Method, request.Path)).ToArray());
         Assert.Equal($"?userId={UserId}", queries[0]);
-        Assert.All(server.Requests.Skip(1), request => Assert.Equal(grant, PageServer.Body<ResourcePermissionGrant>(request)));
+        Assert.All(server.Requests.Skip(1), request => Assert.Equal(grant, AdminPageServer.Body<ResourcePermissionGrant>(request)));
     }
 
     [Fact]

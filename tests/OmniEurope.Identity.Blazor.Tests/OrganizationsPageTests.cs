@@ -106,7 +106,7 @@ public sealed class OrganizationsPageTests : BunitContext
         await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
-        var sent = PageServer.Body<AddOrganizationMemberRequest>(Assert.Single(server.On(HttpMethod.Post, MembersRoute(Acme))));
+        var sent = AdminPageServer.Body<AddOrganizationMemberRequest>(Assert.Single(server.On(HttpMethod.Post, MembersRoute(Acme))));
         Assert.Equal("bob@example.test", sent.Email);
         Assert.Empty(sent.RoleIds);
         Assert.Equal(string.Empty, page.Find("#oe-identity-member-email").GetAttribute("value"));
@@ -174,7 +174,7 @@ public sealed class OrganizationsPageTests : BunitContext
         Assert.All(buttons, button => Assert.True(button.HasAttribute("disabled")));
         Assert.All(buttons, button => Assert.True(button.HasAttribute("aria-busy")));
 
-        answer.SetResult(PageServer.NoContent());
+        answer.SetResult(AdminPageServer.NoContent());
         await pending;
 
         page.WaitForAssertion(() => Assert.False(Button(page.Find("li"), "Remove").HasAttribute("disabled")));
@@ -193,7 +193,7 @@ public sealed class OrganizationsPageTests : BunitContext
         await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")));
-        Assert.Equal("Initech", PageServer.Body<CreateOrganizationRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Organizations))).Name);
+        Assert.Equal("Initech", AdminPageServer.Body<CreateOrganizationRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Organizations))).Name);
         Assert.Equal(("Initech", "owner"), (page.Find("tbody td").TextContent, page.FindAll("tbody td")[1].TextContent));
         Assert.Equal(string.Empty, page.Find("#oe-identity-organization-name").GetAttribute("value"));
         Assert.Equal(2, server.Count($"GET {IdentityRoutes.Organizations}"));
@@ -262,7 +262,7 @@ public sealed class OrganizationsPageTests : BunitContext
         IdentityRoutes.OrganizationMember.Replace("{organizationId}", organization.OrganizationId.ToString(), StringComparison.Ordinal)
             .Replace("{userId}", member.UserId.ToString(), StringComparison.Ordinal);
 
-    private PageServer Serve(
+    private AdminPageServer Serve(
         Func<HttpResponseMessage?>? list = null,
         Func<HttpResponseMessage>? create = null,
         Func<HttpResponseMessage>? members = null,
@@ -270,8 +270,8 @@ public sealed class OrganizationsPageTests : BunitContext
         Func<HttpResponseMessage>? remove = null,
         Task<HttpResponseMessage>? pendingAdd = null)
     {
-        PageServer? server = null;
-        server = PageServer.Wire(this, (method, path, _) =>
+        AdminPageServer? server = null;
+        server = AdminPageServer.Wire(this, (method, path, _) =>
         {
             if (path == IdentityRoutes.Organizations && method == HttpMethod.Get)
             {
@@ -302,17 +302,17 @@ public sealed class OrganizationsPageTests : BunitContext
                 }
 
                 _members.Remove(member);
-                return Task.FromResult(PageServer.NoContent());
+                return Task.FromResult(AdminPageServer.NoContent());
             }
 
-            return Task.FromResult(PageServer.NotFound());
+            return Task.FromResult(AdminPageServer.NotFound());
         });
         return server;
     }
 
     private HttpResponseMessage CreatedFrom(RecordedRequest request)
     {
-        var name = PageServer.Body<CreateOrganizationRequest>(request).Name;
+        var name = AdminPageServer.Body<CreateOrganizationRequest>(request).Name;
         var created = new OrganizationSummary(Guid.NewGuid(), name, name.ToLowerInvariant(), DateTimeOffset.UnixEpoch);
         _mine.Add(new OrganizationMembership(created.Id, created.Name, created.Slug, ["owner"]));
         return FakeIdentityServer.Json(created, HttpStatusCode.Created);
@@ -320,7 +320,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
     private HttpResponseMessage Added(RecordedRequest request)
     {
-        var email = PageServer.Body<AddOrganizationMemberRequest>(request).Email;
+        var email = AdminPageServer.Body<AddOrganizationMemberRequest>(request).Email;
         var added = new OrganizationMemberSummary(Guid.NewGuid(), email, email.Split('@')[0], []);
         _members.Add(added);
         return FakeIdentityServer.Json(added, HttpStatusCode.Created);

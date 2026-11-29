@@ -194,7 +194,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         await RoleButton(page, "Take the role away").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Equal("Role taken away from ada@example.test.", page.Find("[role=status]").TextContent));
-        var sent = PageServer.Body<AssignRoleRequest>(Assert.Single(server.On(HttpMethod.Delete, IdentityRoutes.RoleAssignments)));
+        var sent = AdminPageServer.Body<AssignRoleRequest>(Assert.Single(server.On(HttpMethod.Delete, IdentityRoutes.RoleAssignments)));
         Assert.Equal(new AssignRoleRequest(Ada.Id, Editor.Id, null), sent);
     }
 
@@ -213,7 +213,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         page.WaitForAssertion(() => Assert.True(RoleButton(page, "Give the role").HasAttribute("disabled")));
         Assert.True(RoleButton(page, "Take the role away").HasAttribute("disabled"));
 
-        answer.SetResult(PageServer.NoContent());
+        answer.SetResult(AdminPageServer.NoContent());
         await pending;
 
         Assert.Equal("Role given to bob@example.test.", page.Find("[role=status]").TextContent);
@@ -267,7 +267,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
     private static string UserRoute(string template, UserSummary user) =>
         template.Replace("{userId}", user.Id.ToString(), StringComparison.Ordinal);
 
-    private PageServer Serve(
+    private AdminPageServer Serve(
         int total = 2,
         Func<HttpResponseMessage?>? list = null,
         Func<Task<HttpResponseMessage>?>? pendingList = null,
@@ -275,7 +275,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         Func<HttpResponseMessage>? act = null,
         Func<HttpResponseMessage>? reset = null,
         Task<HttpResponseMessage>? pendingAssign = null) =>
-        PageServer.Wire(this, (method, path, _) =>
+        AdminPageServer.Wire(this, (method, path, _) =>
         {
             if (path == IdentityRoutes.Users && method == HttpMethod.Get)
             {
@@ -290,13 +290,13 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
             if (path == IdentityRoutes.RoleAssignments)
             {
-                return pendingAssign ?? Task.FromResult(PageServer.NoContent());
+                return pendingAssign ?? Task.FromResult(AdminPageServer.NoContent());
             }
 
             var user = new[] { Ada, Bob }.SingleOrDefault(candidate => path.StartsWith($"{IdentityRoutes.Users}/{candidate.Id}/", StringComparison.Ordinal));
             if (user is null)
             {
-                return Task.FromResult(PageServer.NotFound());
+                return Task.FromResult(AdminPageServer.NotFound());
             }
 
             if (path.EndsWith("/password-reset", StringComparison.Ordinal))

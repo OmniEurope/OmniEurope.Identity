@@ -46,7 +46,7 @@ public sealed class AdminRolesPageTests : BunitContext
         await page.Find("form").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Equal(3, page.FindAll("tbody tr").Count));
-        var sent = PageServer.Body<SaveRoleRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Roles)));
+        var sent = AdminPageServer.Body<SaveRoleRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Roles)));
         Assert.Equal("Writer", sent.Name);
         Assert.Equal(["notes.read", "notes.write"], sent.Permissions);
         Assert.Equal(string.Empty, page.Find("#oe-identity-role-name").GetAttribute("value"));
@@ -70,7 +70,7 @@ public sealed class AdminRolesPageTests : BunitContext
         await page.Find("form").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Roles)));
-        Assert.Empty(PageServer.Body<SaveRoleRequest>(server.On(HttpMethod.Post, IdentityRoutes.Roles)[0]).Permissions);
+        Assert.Empty(AdminPageServer.Body<SaveRoleRequest>(server.On(HttpMethod.Post, IdentityRoutes.Roles)[0]).Permissions);
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class AdminRolesPageTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent));
         var sent = Assert.Single(server.On(HttpMethod.Put, Route(Editor)));
-        Assert.Equal("Proofreader", PageServer.Body<SaveRoleRequest>(sent).Name);
-        Assert.Equal(["notes.read"], PageServer.Body<SaveRoleRequest>(sent).Permissions);
+        Assert.Equal("Proofreader", AdminPageServer.Body<SaveRoleRequest>(sent).Name);
+        Assert.Equal(["notes.read"], AdminPageServer.Body<SaveRoleRequest>(sent).Permissions);
         Assert.Empty(server.On(HttpMethod.Post, IdentityRoutes.Roles));
         Assert.Contains(page.FindAll("tbody tr"), row => row.Children[0].TextContent == "Proofreader");
     }
@@ -147,7 +147,7 @@ public sealed class AdminRolesPageTests : BunitContext
         Assert.All(page.FindAll("tbody button"), button => Assert.True(button.HasAttribute("disabled")));
         Assert.True(page.Find("button[type=submit]").HasAttribute("disabled"));
 
-        answer.SetResult(PageServer.NoContent());
+        answer.SetResult(AdminPageServer.NoContent());
         await pending;
 
         page.WaitForAssertion(() => Assert.False(page.Find("button[type=submit]").HasAttribute("disabled")));
@@ -224,15 +224,15 @@ public sealed class AdminRolesPageTests : BunitContext
 
     private static string Route(RoleSummary role) => IdentityRoutes.Role.Replace("{roleId}", role.Id.ToString(), StringComparison.Ordinal);
 
-    private PageServer Serve(
+    private AdminPageServer Serve(
         Func<HttpResponseMessage>? save = null,
         Func<HttpResponseMessage>? delete = null,
         Func<HttpResponseMessage?>? list = null,
         Func<HttpResponseMessage>? permissions = null,
         Task<HttpResponseMessage>? pendingSave = null)
     {
-        PageServer? server = null;
-        server = PageServer.Wire(this, (method, path, request) =>
+        AdminPageServer? server = null;
+        server = AdminPageServer.Wire(this, (method, path, request) =>
         {
             if (path == IdentityRoutes.Permissions)
             {
@@ -263,17 +263,17 @@ public sealed class AdminRolesPageTests : BunitContext
                 }
 
                 _roles.Remove(role);
-                return Task.FromResult(PageServer.NoContent());
+                return Task.FromResult(AdminPageServer.NoContent());
             }
 
-            return Task.FromResult(PageServer.NotFound());
+            return Task.FromResult(AdminPageServer.NotFound());
         });
         return server;
     }
 
     private HttpResponseMessage Created(RecordedRequest request)
     {
-        var body = PageServer.Body<SaveRoleRequest>(request);
+        var body = AdminPageServer.Body<SaveRoleRequest>(request);
         var role = new RoleSummary(Guid.NewGuid(), body.Name, body.Permissions);
         _roles.Add(role);
         return FakeIdentityServer.Json(role, HttpStatusCode.Created);
@@ -281,7 +281,7 @@ public sealed class AdminRolesPageTests : BunitContext
 
     private HttpResponseMessage Updated(RoleSummary role, RecordedRequest request)
     {
-        var body = PageServer.Body<SaveRoleRequest>(request);
+        var body = AdminPageServer.Body<SaveRoleRequest>(request);
         var updated = role with { Name = body.Name, Permissions = body.Permissions };
         _roles[_roles.IndexOf(role)] = updated;
         return FakeIdentityServer.Json(updated);

@@ -11,13 +11,13 @@ namespace OmniEurope.Identity.Blazor.Tests;
 /// Wires the identity client of a bUnit context to a fake server signed in as an administrator: the session refresh is answered,
 /// every other request goes to the route function of the test, keyed by method and path below the identity prefix.
 /// </summary>
-internal sealed class PageServer
+internal sealed class AdminPageServer
 {
     private const string Prefix = "/api/identity/";
 
     private readonly Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> _route;
 
-    private PageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route)
+    private AdminPageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route)
     {
         _route = route;
         var token = TestTokens.For("admin", "Admin", "admin@example.test", administrator: true);
@@ -42,10 +42,10 @@ internal sealed class PageServer
     /// <summary>Every call other than the session refresh, as "METHOD route?query", in the order received.</summary>
     public ConcurrentQueue<string> Queries { get; } = new();
 
-    public static PageServer Wire(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route) =>
+    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route) =>
         new(context, route);
 
-    public static PageServer Wire(BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route) =>
+    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route) =>
         new(context, (method, path, _) => Task.FromResult(route(method, path)));
 
     public int Count(string call) => Queries.Count(query => query == call);
