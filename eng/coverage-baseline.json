@@ -1,0 +1,260 @@
+{
+  "$comment": "Shipped source files not yet fully covered: lines never run and branch outcomes never taken. The list may only shrink; a file absent from it must be fully covered. Rewritten by eng/Test-Coverage.ps1 -UpdateBaseline.",
+  "files": [
+    {
+      "file": "src/OmniEurope.Identity.Blazor/AccessTokenClaims.cs",
+      "lines": 1,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Components/RedirectToLogin.razor",
+      "lines": 1,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Components/TwoFactorSettings.razor",
+      "lines": 37,
+      "branches": 14
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/CurrentOrganization.cs",
+      "lines": 1,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityAdminClient.cs",
+      "lines": 9,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityApiClient.cs",
+      "lines": 8,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityAuthenticationStateProvider.cs",
+      "lines": 1,
+      "branches": 0
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityBearerHandler.cs",
+      "lines": 2,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityClientPlatform.cs",
+      "lines": 0,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityOrganizationClient.cs",
+      "lines": 3,
+      "branches": 0
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentitySession.cs",
+      "lines": 2,
+      "branches": 8
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityTransport.cs",
+      "lines": 2,
+      "branches": 5
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/OmniIdentityClientOptions.cs",
+      "lines": 2,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/AdminRoles.razor",
+      "lines": 49,
+      "branches": 26
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/AdminUsers.razor",
+      "lines": 20,
+      "branches": 16
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/ConfirmEmail.razor",
+      "lines": 1,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/ForgotPassword.razor",
+      "lines": 10,
+      "branches": 4
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/Login.razor",
+      "lines": 0,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/Organizations.razor",
+      "lines": 46,
+      "branches": 28
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/Profile.razor",
+      "lines": 29,
+      "branches": 14
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/Register.razor",
+      "lines": 1,
+      "branches": 5
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/Pages/ResetPassword.razor",
+      "lines": 13,
+      "branches": 6
+    },
+    {
+      "file": "src/OmniEurope.Identity/Endpoints/CurrentUser.cs",
+      "lines": 0,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/IdentityClaimsPrincipalExtensions.cs",
+      "lines": 0,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity/IdentityPermissionRegistry.cs",
+      "lines": 1,
+      "branches": 4
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/AccessTokenIssuer.cs",
+      "lines": 0,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/AccountService.cs",
+      "lines": 7,
+      "branches": 7
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/AdminUserService.cs",
+      "lines": 2,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/Base32.cs",
+      "lines": 2,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/ConfigureIdentityJwtBearer.cs",
+      "lines": 2,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/CurrentOrganizationMiddleware.cs",
+      "lines": 0,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/EmailFlowService.cs",
+      "lines": 2,
+      "branches": 7
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/IdentityAuthorizationService.cs",
+      "lines": 3,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/IdentityDb.cs",
+      "lines": 2,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/IdentityFeatureState.cs",
+      "lines": 1,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/IdentityRateLimiter.cs",
+      "lines": 0,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/IdentityStartupService.cs",
+      "lines": 1,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/InputRules.cs",
+      "lines": 1,
+      "branches": 1
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/LoginService.cs",
+      "lines": 2,
+      "branches": 7
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/OmniIdentityOptionsValidator.cs",
+      "lines": 6,
+      "branches": 15
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/OrganizationService.cs",
+      "lines": 6,
+      "branches": 12
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/PasswordChecks.cs",
+      "lines": 0,
+      "branches": 2
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/ResourceGrantService.cs",
+      "lines": 4,
+      "branches": 7
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/RoleService.cs",
+      "lines": 10,
+      "branches": 14
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/SessionCleanupService.cs",
+      "lines": 12,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/SessionService.cs",
+      "lines": 7,
+      "branches": 8
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/SessionTokenEvents.cs",
+      "lines": 3,
+      "branches": 6
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/Slugs.cs",
+      "lines": 0,
+      "branches": 4
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/TotpAlgorithm.cs",
+      "lines": 1,
+      "branches": 3
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/TwoFactorService.cs",
+      "lines": 6,
+      "branches": 14
+    },
+    {
+      "file": "src/OmniEurope.Identity/Internal/UserTokenService.cs",
+      "lines": 1,
+      "branches": 1
+    }
+  ]
+}
