@@ -57,6 +57,6 @@ internal sealed class IdentityRateLimiter : IDisposable
 
         var bytes = address.GetAddressBytes();
         Array.Clear(bytes, 8, 8);
-        return new IPAddress(bytes) + "/64";
+        return new IPAddress(bytes).ToString() + "/64";
     }
 }
