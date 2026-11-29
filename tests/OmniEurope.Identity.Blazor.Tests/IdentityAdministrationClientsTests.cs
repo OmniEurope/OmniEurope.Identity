@@ -40,6 +40,97 @@ public sealed class IdentityAdministrationClientsTests
     }
 
     [Fact]
+    public async Task Resource_grants_are_listed_for_one_user_then_granted_and_revoked_with_the_grant_in_the_body()
+    {
+        var grant = new ResourcePermissionGrant(UserId, "note", "n-7", "notes.write");
+        var queries = new List<string>();
+        var server = new FakeIdentityServer((request, _) =>
+        {
+            queries.Add(request.RequestUri!.Query);
+            return Task.FromResult(request.Method == HttpMethod.Get
+                ? FakeIdentityServer.Json(new List<ResourcePermissionGrant> { grant })
+                : new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        using var harness = SignedIn(server);
+        var admin = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityAdminClient>();
+        var cancel = TestContext.Current.CancellationToken;
+
+        var listed = await admin.ListResourceGrantsAsync(UserId, cancel);
+        var granted = await admin.GrantAsync(grant, cancel);
+        var revoked = await admin.RevokeAsync(grant, cancel);
+
+        Assert.Equal(grant, Assert.Single(listed.Value!));
+        Assert.True(granted.Succeeded);
+        Assert.True(revoked.Succeeded);
+        Assert.Equal(
+            [("GET", "/api/identity/admin/resource-permissions"), ("POST", "/api/identity/admin/resource-permissions"), ("DELETE", "/api/identity/admin/resource-permissions")],
+            server.Requests.Select(request => (request.Method.Method, request.Path)).ToArray());
+        Assert.Equal($"?userId={UserId}", queries[0]);
+        Assert.All(server.Requests.Skip(1), request => Assert.Equal(grant, AdminPageServer.Body<ResourcePermissionGrant>(request)));
+    }
+
+    [Fact]
+    public async Task Resetting_the_authenticator_of_another_user_deletes_it_on_that_user_route()
+    {
+        var other = new UserSummary(UserId, "bob@example.test", "Bob", true, false, false, TwoFactorEnabled: false, DateTimeOffset.UnixEpoch, null);
+        var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Json(other)));
+        using var harness = SignedIn(server);
+        var admin = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityAdminClient>();
+
+        var result = await admin.ResetTwoFactorAsync(UserId, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.Value!.TwoFactorEnabled);
+        var sent = Assert.Single(server.Requests);
+        Assert.Equal((HttpMethod.Delete, $"/api/identity/admin/users/{UserId}/two-factor", (string?)null), (sent.Method, sent.Path, sent.Body));
+    }
+
+    [Fact]
+    public async Task Resetting_ones_own_authenticator_through_the_admin_route_is_refused_with_the_server_reason()
+    {
+        var own = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed)));
+        using var harness = SignedIn(server);
+        var admin = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityAdminClient>();
+
+        var result = await admin.ResetTwoFactorAsync(own, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Value);
+        Assert.Equal(IdentityErrorCodes.ValidationFailed, result.ErrorCode);
+        Assert.Equal($"/api/identity/admin/users/{own}/two-factor", Assert.Single(server.Requests).Path);
+    }
+
+    [Fact]
+    public async Task The_admin_client_sends_the_enable_and_administrator_routes_and_omits_a_blank_search()
+    {
+        var queries = new List<string>();
+        var server = new FakeIdentityServer((request, _) =>
+        {
+            queries.Add(request.RequestUri!.Query);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        using var harness = SignedIn(server);
+        var admin = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityAdminClient>();
+        var cancel = TestContext.Current.CancellationToken;
+
+        await admin.ListUsersAsync(0, 10, "   ", cancel);
+        await admin.SetDisabledAsync(UserId, disabled: false, cancel);
+        await admin.SetAdministratorAsync(UserId, administrator: true, cancel);
+        await admin.SetAdministratorAsync(UserId, administrator: false, cancel);
+
+        Assert.Equal("?skip=0&take=10", queries[0]);
+        Assert.Equal(
+            [
+                ("GET", "/api/identity/admin/users"),
+                ("POST", $"/api/identity/admin/users/{UserId}/enable"),
+                ("POST", $"/api/identity/admin/users/{UserId}/administrator"),
+                ("DELETE", $"/api/identity/admin/users/{UserId}/administrator"),
+            ],
+            server.Requests.Select(request => (request.Method.Method, request.Path)).ToArray());
+    }
+
+    [Fact]
     public async Task The_organization_client_addresses_members_of_one_organization()
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
