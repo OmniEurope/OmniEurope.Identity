@@ -271,6 +271,36 @@ dress them. Their texts are in English.
 `samples/` holds a host and a WebAssembly client that exercise every flow in a browser; see
 [samples/README.md](samples/README.md).
 
+## Testing
+
+`tests/OmniEurope.Identity.Tests` drives the server through the real HTTP pipeline on SQLite in memory;
+`tests/OmniEurope.Identity.Blazor.Tests` renders the client with bUnit. CI runs both on net10.0 and net11.0, and two
+gates read the coverlet Cobertura reports of the net11.0 runs, merged over both test projects:
+
+- **Coverage** (`eng/Test-Coverage.ps1`): every line and every branch of a shipped source file must run. A file listed
+  in `eng/coverage-baseline.json` may keep its gaps but only shrink them, and the gate fails until the baseline is
+  lowered to match; a gap no test can reach goes in `eng/coverage-exceptions.json` with its reason.
+- **CRAP** (`eng/Test-Crap.ps1`): no method scores above 30, where CRAP = complexity² × (1 − line coverage)³ +
+  complexity; generated code is left out, and an exception in `eng/crap-exceptions.json` needs a reason and a
+  complexity ceiling. `eng/Test-CrapFixtures.ps1` proves that the gate rejects each kind of fault.
+
+```powershell
+dotnet build OmniEurope.Identity.slnx -c Release
+foreach ($suite in 'OmniEurope.Identity.Tests', 'OmniEurope.Identity.Blazor.Tests') {
+    dotnet test --project tests/$suite/$suite.csproj -c Release --framework net11.0 --no-build `
+        --report-trx --results-directory artifacts/coverage/$suite --coverlet --coverlet-output-format cobertura `
+        --coverlet-include '[OmniEurope.Identity]*' --coverlet-include '[OmniEurope.Identity.Contracts]*' `
+        --coverlet-include '[OmniEurope.Identity.Blazor]*'
+}
+./eng/Test-Coverage.ps1 -CoverageRoot artifacts/coverage
+./eng/Test-Crap.ps1 -CoverageRoot artifacts/coverage
+node eng/Show-CoverageGaps.mjs artifacts/coverage [file filter]   # every uncovered line, with its source
+```
+
+After new tests close gaps, `./eng/Test-Coverage.ps1 -CoverageRoot artifacts/coverage -UpdateBaseline` rewrites the
+baseline; it refuses any gap that grew or that is not listed yet. Delete `artifacts/coverage` before a new run: each
+gate expects exactly one report per test project.
+
 ## Known limitations
 
 - Adding a member to an organization needs no consent from that user: an owner adds any existing account by its
