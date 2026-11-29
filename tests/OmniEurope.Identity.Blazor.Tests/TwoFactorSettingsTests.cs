@@ -139,10 +139,14 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.WaitForAssertion(() => BusyButton.AssertBusy(settings.Find("button[type=submit]")));
         disabled.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 
-        settings.WaitForAssertion(() => Assert.Equal(1, _changed));
+        // The parent hears of the change inside the handler, before the settings render again: wait for that render too.
+        settings.WaitForAssertion(() =>
+        {
+            Assert.Equal(1, _changed);
+            Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-password").GetAttribute("value") ?? string.Empty);
+            BusyButton.AssertIdle(settings.Find("button[type=submit]"));
+        });
         Assert.Contains("\"password\":\"correct horse\"", server.SentTo(IdentityRoutes.TwoFactorDisable).Body, StringComparison.Ordinal);
-        Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-password").GetAttribute("value") ?? string.Empty);
-        BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         Assert.Empty(settings.FindAll("[role=alert]"));
     }
 
