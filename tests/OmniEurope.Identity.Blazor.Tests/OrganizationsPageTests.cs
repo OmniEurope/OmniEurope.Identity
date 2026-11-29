@@ -170,15 +170,13 @@ public sealed class OrganizationsPageTests : BunitContext
         var pending = page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.True(Button(page.Find("li"), "Remove").HasAttribute("disabled")));
-        var buttons = page.FindAll("button[type=submit]");
-        Assert.All(buttons, button => Assert.True(button.HasAttribute("disabled")));
-        Assert.All(buttons, button => Assert.True(button.HasAttribute("aria-busy")));
+        Assert.All(page.FindAll("button[type=submit]"), BusyButton.AssertBusy);
 
         answer.SetResult(AdminPageServer.NoContent());
         await pending;
 
         page.WaitForAssertion(() => Assert.False(Button(page.Find("li"), "Remove").HasAttribute("disabled")));
-        Assert.All(page.FindAll("button[type=submit]"), button => Assert.False(button.HasAttribute("disabled")));
+        Assert.All(page.FindAll("button[type=submit]"), BusyButton.AssertIdle);
     }
 
     [Fact]

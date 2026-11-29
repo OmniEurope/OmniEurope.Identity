@@ -19,12 +19,11 @@
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        if (AuthenticationState is null)
-        {
-            return;
-        }
-
-        var state = await AuthenticationState;
+        // Fails here, before the view renders, with a message that names this component and its fix.
+        var authenticationState = AuthenticationState ?? throw new InvalidOperationException(
+            $"{nameof(RedirectToLogin)} needs a cascading Task<AuthenticationState>: register AddCascadingAuthenticationState() "
+            + "or wrap the router in CascadingAuthenticationState.");
+        var state = await authenticationState;
         if (state.User.Identity?.IsAuthenticated == true)
         {
             return;

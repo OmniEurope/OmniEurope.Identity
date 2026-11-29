@@ -43,7 +43,7 @@
                     <small>At least @_features.MinimumPasswordLength characters.</small>
                 }
             </p>
-            <p><button type="submit" aria-busy="@_busy" disabled="@_busy">Create the account</button></p>
+            <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Create the account</button></p>
         </EditForm>
         <p><a href="@IdentityPagePaths.Login">I already have an account</a></p>
     }

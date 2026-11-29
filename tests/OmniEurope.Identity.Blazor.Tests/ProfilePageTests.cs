@@ -48,6 +48,7 @@ public sealed class ProfilePageTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
         Assert.Empty(page.FindAll("form"));
+        Assert.Empty(page.FindAll("[role=status]"));
     }
 
     [Fact]
@@ -62,11 +63,11 @@ public sealed class ProfilePageTests : BunitContext
         page.Find("#oe-identity-display-name").Change("Ada Lovelace");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.All(ProfileButtons(page), button => Assert.True(button.HasAttribute("disabled"))));
+        page.WaitForAssertion(() => Assert.All(ProfileButtons(page), BusyButton.AssertBusy));
         saved.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 
         page.WaitForAssertion(() => Assert.Equal("Your display name is saved.", page.Find("[role=status]").TextContent));
-        Assert.All(ProfileButtons(page), button => Assert.False(button.HasAttribute("disabled")));
+        Assert.All(ProfileButtons(page), BusyButton.AssertIdle);
         var sent = Assert.Single(server.Requests, request => request.Method == HttpMethod.Put);
         Assert.Contains("\"displayName\":\"Ada Lovelace\"", sent.Body, StringComparison.Ordinal);
     }

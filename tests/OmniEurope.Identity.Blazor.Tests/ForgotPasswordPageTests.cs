@@ -18,7 +18,7 @@ public sealed class ForgotPasswordPageTests : BunitContext
         page.Find("#oe-identity-email").Change("ada@example.test");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.True(page.Find("button").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         sent.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
 
         page.WaitForAssertion(() => Assert.Equal("If an account uses this address, a reset link has been sent to it.", page.Find("[role=status]").TextContent));
@@ -38,7 +38,7 @@ public sealed class ForgotPasswordPageTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal("Too many requests. Wait a moment and try again.", page.Find("[role=alert]").TextContent));
         Assert.NotNull(page.Find("form"));
-        Assert.False(page.Find("button").HasAttribute("disabled"));
+        BusyButton.AssertIdle(page.Find("button"));
         Assert.Empty(page.FindAll("[role=status]"));
     }
 }

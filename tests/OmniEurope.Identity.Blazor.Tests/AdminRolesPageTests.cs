@@ -143,14 +143,13 @@ public sealed class AdminRolesPageTests : BunitContext
 
         var pending = page.Find("form").SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.True(page.Find("button[type=submit]").HasAttribute("aria-busy")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button[type=submit]")));
         Assert.All(page.FindAll("tbody button"), button => Assert.True(button.HasAttribute("disabled")));
-        Assert.True(page.Find("button[type=submit]").HasAttribute("disabled"));
 
         answer.SetResult(AdminPageServer.NoContent());
         await pending;
 
-        page.WaitForAssertion(() => Assert.False(page.Find("button[type=submit]").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertIdle(page.Find("button[type=submit]")));
         Assert.All(page.FindAll("tbody button"), button => Assert.False(button.HasAttribute("disabled")));
     }
 

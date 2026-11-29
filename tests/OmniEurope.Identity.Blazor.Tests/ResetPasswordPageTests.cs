@@ -31,9 +31,10 @@ public sealed class ResetPasswordPageTests : BunitContext
         var page = Render<ResetPassword>();
 
         page.Find("#oe-identity-password").Change("new horse battery");
+        BusyButton.AssertIdle(page.Find("button"));
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.True(page.Find("button").HasAttribute("disabled")));
+        page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         reset.SetResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 
         page.WaitForAssertion(() => Assert.Equal("Your password is changed. Every open session was closed.", page.Find("[role=status]").TextContent));

@@ -52,7 +52,7 @@
                 </fieldset>
             }
             <p>
-                <button type="submit" aria-busy="@_busy" disabled="@_busy">Save</button>
+                <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Save</button>
                 @if (_editing is not null)
                 {
                     <button type="button" @onclick="Reset">Cancel</button>
