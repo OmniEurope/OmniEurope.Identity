@@ -11,17 +11,20 @@ public sealed class IdentitySessionTests
     [Fact]
     public async Task Concurrent_callers_share_one_renewal_request()
     {
+        var received = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         var clock = ClientHarness.NewClock();
         var server = new FakeIdentityServer(async (_, _) =>
         {
+            received.TrySetResult();
             await release.Task;
             return FakeIdentityServer.Json(new AccessTokenResponse(FirstToken, clock.GetUtcNow().AddMinutes(15)));
         });
         using var harness = new ClientHarness(server, clock);
 
         var callers = Enumerable.Range(0, 5).Select(_ => harness.Session.GetAccessTokenAsync()).ToArray();
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        // Every caller has asked before the server holds the one refresh request; it answers only then.
+        await received.Task.WaitAsync(TestContext.Current.CancellationToken);
         release.SetResult();
         var tokens = await Task.WhenAll(callers);
 
