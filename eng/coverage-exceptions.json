@@ -2,12 +2,6 @@
   "$comment": "Definitive coverage gaps of the shipped assemblies: lines and branches no test can reach, each with its reason. lines and branches are the exact gaps admitted for the file (path relative to the repository root); eng/Test-Coverage.ps1 fails when the file has more, and when it has fewer (lower or remove the entry). A gap admitted neither here nor in eng/coverage-baseline.json fails the gate.",
   "exceptions": [
     {
-      "file": "src/OmniEurope.Identity/Internal/SessionCleanupService.cs",
-      "lines": 0,
-      "branches": 1,
-      "reason": "The false outcome of PeriodicTimer.WaitForNextTickAsync only happens once the timer is disposed, and the timer is disposed by the using that ends the loop; on shutdown the cancellation throws instead of returning false."
-    },
-    {
       "file": "src/OmniEurope.Identity.Blazor/IdentityClientPlatform.cs",
       "lines": 0,
       "branches": 1,

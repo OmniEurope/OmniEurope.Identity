@@ -7,8 +7,8 @@ project uses Semantic Versioning.
 
 ### Added
 
-- Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except two
-  justified gaps listed in `eng/coverage-exceptions.json`, and no method scores above 30.
+- Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
+  justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
 ### Security
 
@@ -17,6 +17,8 @@ project uses Semantic Versioning.
 
 ### Fixed
 
+- Server: the session cleanup ends quietly when the host stops it or disposes it after a failed start, instead of adding
+  a "BackgroundService failed" error and a critical entry to the real cause.
 - Blazor client: a renewal refused or answered after a sign-in no longer clears or replaces the token of that sign-in.
 - Blazor client: a disposed session never calls the server again, and a refused renewal cancels the scheduled one.
 - Blazor client: busy buttons render `aria-busy="true"` while a call is in flight and `aria-busy="false"` at rest.

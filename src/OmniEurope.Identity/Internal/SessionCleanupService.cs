@@ -18,9 +18,24 @@ internal sealed class SessionCleanupService(
         }
 
         using var timer = new PeriodicTimer(sessions.CleanupInterval, time);
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        while (await NextTickAsync(timer, stoppingToken).ConfigureAwait(false))
         {
             await RunOnceAsync(stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> NextTickAsync(PeriodicTimer timer, CancellationToken stoppingToken)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The host is stopping, or disposes the service after a failed start without calling StopAsync: the loop ends
+            // here as it should, instead of failing the service and adding a failure and a critical entry to the real cause.
+            logger.LogDebug("Identity cleanup stopped with the host.");
+            return false;
         }
     }
 

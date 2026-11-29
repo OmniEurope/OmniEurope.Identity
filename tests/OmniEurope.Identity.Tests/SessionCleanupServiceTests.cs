@@ -4,6 +4,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Data;
 using OmniEurope.Identity.Internal;
@@ -65,6 +67,32 @@ public sealed class SessionCleanupServiceTests
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Features)).StatusCode);
     }
 
+    [Fact]
+    public async Task A_host_that_disposes_the_service_without_stopping_it_ends_the_loop_without_a_failure()
+    {
+        // A host whose start fails (an address already in use) disposes its services without calling StopAsync: the stopping
+        // token is cancelled while the loop waits for its next tick, and a failed service would add a failure to the real cause.
+        var logs = new CleanupLogs();
+        var clock = new CleanupClock();
+        var options = new OmniIdentityOptions();
+        options.Sessions.CleanupEnabled = true;
+        options.Sessions.CleanupInterval = Interval;
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        using var loggers = new LoggerFactory([logs]);
+        var service = new SessionCleanupService(
+            provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(options), clock.Wrap(new FakeTimeProvider()), new Logger<SessionCleanupService>(loggers));
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await clock.TimerCreatedAsync();
+        service.Dispose();
+        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var entry = await logs.NextAsync();
+
+        Assert.Equal(TaskStatus.RanToCompletion, service.ExecuteTask.Status);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal("Identity cleanup stopped with the host.", entry.Message);
+    }
+
     private static HostSettings EnabledCleanup(CleanupLogs logs, CleanupClock clock) => new()
     {
         Services = services =>
@@ -116,10 +144,12 @@ public sealed class SessionCleanupServiceTests
 
         public Task TimerCreatedAsync() => created.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
+        public TimeProvider Wrap(TimeProvider inner) => new SignalingTimeProvider(inner, created);
+
         public void Register(IServiceCollection services)
         {
             var inner = (TimeProvider)services.Last(descriptor => descriptor.ServiceType == typeof(TimeProvider)).ImplementationInstance!;
-            services.AddSingleton<TimeProvider>(new SignalingTimeProvider(inner, created));
+            services.AddSingleton(Wrap(inner));
         }
 
         private sealed class SignalingTimeProvider(TimeProvider inner, TaskCompletionSource created) : TimeProvider
