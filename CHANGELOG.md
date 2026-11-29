@@ -5,6 +5,11 @@ project uses Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except two
+  justified gaps listed in `eng/coverage-exceptions.json`, and no method scores above 30.
+
 ### Security
 
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's

@@ -55,7 +55,7 @@ internal static class AccessTokenClaims
     }
 
     private static string ValueText(JsonElement value) =>
-        value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.GetRawText();
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
 
     private static byte[] DecodeBase64Url(string segment)
     {

@@ -6,6 +6,12 @@
       "lines": 0,
       "branches": 1,
       "reason": "The false outcome of PeriodicTimer.WaitForNextTickAsync only happens once the timer is disposed, and the timer is disposed by the using that ends the loop; on shutdown the cancellation throws instead of returning false."
+    },
+    {
+      "file": "src/OmniEurope.Identity.Blazor/IdentityClientPlatform.cs",
+      "lines": 0,
+      "branches": 1,
+      "reason": "The true outcome of OperatingSystem.IsBrowser() only happens in a WebAssembly runtime; the test host runs on the desktop runtime, where the test switch takes that path instead."
     }
   ]
 }
