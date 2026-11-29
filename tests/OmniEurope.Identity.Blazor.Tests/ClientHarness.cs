@@ -33,7 +33,9 @@ internal sealed class ClientHarness : IDisposable
 
     public FakeTimeProvider Clock { get; }
 
-    internal static FakeTimeProvider NewClock() => new(new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero));
+    internal static readonly DateTimeOffset Start = new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
+
+    internal static FakeTimeProvider NewClock() => new(Start);
 
     public FakeIdentityServer Server { get; }
 

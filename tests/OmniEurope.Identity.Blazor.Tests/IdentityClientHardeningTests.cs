@@ -67,22 +67,20 @@ public sealed class IdentityClientHardeningTests
     public async Task The_renewal_starts_within_the_jitter_before_the_usual_time()
     {
         var jitter = TimeSpan.FromSeconds(30);
-        FakeIdentityServer server = null!;
-        ClientHarness harness = null!;
-        server = new FakeIdentityServer((_, _) => Task.FromResult(
-            FakeIdentityServer.Json(new AccessTokenResponse(Token, harness.Clock.GetUtcNow().AddMinutes(15)))));
-        harness = new ClientHarness(server, jitter: jitter);
-        using (harness)
-        {
-            harness.Session.SignedIn(Token, harness.Clock.GetUtcNow().AddMinutes(15));
+        var clock = new TimerSignalClock();
+        var server = new FakeIdentityServer((_, _) => Task.FromResult(
+            FakeIdentityServer.Json(new AccessTokenResponse(Token, clock.GetUtcNow().AddMinutes(15)))));
+        using var harness = new ClientHarness(server, clock, jitter: jitter);
+        harness.Session.SignedIn(Token, clock.GetUtcNow().AddMinutes(15));
 
-            // Usual time: 14 minutes (15 minus RenewBeforeExpiry). The jitter only moves it earlier, by at most 30 seconds.
-            harness.Clock.Advance(TimeSpan.FromMinutes(14) - jitter - TimeSpan.FromSeconds(1));
-            Assert.Equal(0, server.CountFor("/session/refresh"));
+        // Usual time: 14 minutes (15 minus RenewBeforeExpiry). The jitter only moves it earlier, by at most 30 seconds.
+        clock.Advance(TimeSpan.FromMinutes(14) - jitter - TimeSpan.FromSeconds(1));
+        Assert.Equal(0, server.CountFor("/session/refresh"));
 
-            harness.Clock.Advance(jitter + TimeSpan.FromSeconds(1));
-            await WaitUntilAsync(() => server.CountFor("/session/refresh") == 1);
-        }
+        clock.Advance(jitter + TimeSpan.FromSeconds(1));
+        // Storing the renewed token schedules its own renewal: the second timer means the renewal has answered.
+        await clock.TimerCreatedAsync(2);
+        Assert.Equal(1, server.CountFor("/session/refresh"));
     }
 
     [Fact]
@@ -96,14 +94,4 @@ public sealed class IdentityClientHardeningTests
 
     private static HttpClient App(ClientHarness harness) =>
         harness.Services.GetRequiredService<IHttpClientFactory>().CreateClient("App");
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (var attempt = 0; attempt < 200 && !condition(); attempt++)
-        {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
-
-        Assert.True(condition());
-    }
 }
