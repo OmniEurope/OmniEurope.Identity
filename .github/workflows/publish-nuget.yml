@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     steps:
+      - name: Name the default branch of git init
+        # actions/checkout runs git init; without a configured default branch, git prints a hint about it on every run.
+        run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
