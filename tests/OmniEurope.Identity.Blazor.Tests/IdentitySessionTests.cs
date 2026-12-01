@@ -137,6 +137,23 @@ public sealed class IdentitySessionTests
     }
 
     [Fact]
+    public async Task A_renewal_answered_without_a_session_leaves_the_visitor_anonymous_and_stops_asking_the_server()
+    {
+        // The server answers 204 when the browser holds no session cookie.
+        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
+        using var harness = new ClientHarness(server);
+        var changes = 0;
+        harness.Session.Changed += () => changes++;
+
+        Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+        Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(1, server.CountFor("/session/refresh"));
+        Assert.False(harness.Session.HasAccessToken);
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
     public async Task Signing_in_after_a_refused_renewal_restores_the_session_and_raises_changed()
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired)));

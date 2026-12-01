@@ -179,13 +179,26 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task Refresh_without_a_cookie_answers_session_expired()
+    public async Task Refresh_without_a_cookie_answers_no_content_and_sets_no_cookie()
     {
         await using var host = await StartAsync();
 
+        // An anonymous visitor has no session to renew: that is not an error, so the browser console stays clean.
         var response = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, guard: true);
 
-        await AssertProblemAsync(response, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Null(CookieOf(response));
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Refresh_without_a_cookie_still_needs_the_guard_header()
+    {
+        await using var host = await StartAsync();
+
+        var response = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
     }
 
     [Fact]

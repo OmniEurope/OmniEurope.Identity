@@ -33,7 +33,14 @@ internal static class SessionEndpoints
 
     private static async Task<IResult> RefreshAsync(SessionService sessions, SessionCookie cookie, HttpContext context, CancellationToken cancellationToken)
     {
-        var outcome = await sessions.RefreshAsync(cookie.Read(context), cancellationToken).ConfigureAwait(false);
+        var refreshToken = cookie.Read(context);
+        if (string.IsNullOrEmpty(refreshToken))
+        {
+            // An anonymous visitor has no session to renew: not an error, and no cookie to clear.
+            return TypedResults.NoContent();
+        }
+
+        var outcome = await sessions.RefreshAsync(refreshToken, cancellationToken).ConfigureAwait(false);
         if (outcome.Error is not null)
         {
             cookie.Clear(context);

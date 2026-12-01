@@ -28,13 +28,8 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         return Issue(user, session.Id, refreshToken, token.ExpiresAt);
     }
 
-    public async Task<Outcome<SessionRefresh>> RefreshAsync(string? refreshToken, CancellationToken cancellationToken)
+    public async Task<Outcome<SessionRefresh>> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(refreshToken))
-        {
-            return IdentityErrors.SessionExpired;
-        }
-
         var hash = SecureTokens.Hash(refreshToken);
         var found = await db.RefreshTokens.AsNoTracking()
             .Where(token => token.TokenHash == hash)

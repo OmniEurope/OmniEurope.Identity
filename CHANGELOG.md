@@ -10,6 +10,13 @@ project uses Semantic Versioning.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
   justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
+### Changed
+
+- Server: `POST session/refresh` without a session cookie answers 204 with no body and sets no cookie, instead of 401
+  `session_expired`, so an anonymous visitor leaves no error in the browser console. A refused cookie still answers 401
+  and clears it. The Blazor client reads 204 as "no session" and still accepts the 401 of a 1.0 server; a 1.0 client
+  does not read the 204, so update the client and server packages together.
+
 ### Security
 
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's

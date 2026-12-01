@@ -152,7 +152,8 @@ public sealed class IdentitySession : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, _options.RouteUri(IdentityRoutes.Refresh));
         request.Headers.Add(IdentityRoutes.SessionGuardHeader, "1");
         using var response = await client.SendAsync(request).ConfigureAwait(false);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest or HttpStatusCode.Forbidden)
+        // 204: the browser holds no session cookie (an anonymous visitor). A server before 1.1 answers 401 instead.
+        if (response.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest or HttpStatusCode.Forbidden)
         {
             bool hadSession;
             lock (_gate)
