@@ -47,4 +47,12 @@ public static class IdentityMessages
     /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
     public static string DescribeForCurrentPassword(string? errorCode) =>
         errorCode == IdentityErrorCodes.InvalidCredentials ? "Wrong password." : Describe(errorCode);
+
+    /// <summary>
+    /// Sentence for an error code answered to the second sign-in step: a refused token is the sign-in itself, expired or already
+    /// used, never an e-mail link.
+    /// </summary>
+    /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
+    public static string DescribeForTwoFactorSignIn(string? errorCode) =>
+        errorCode == IdentityErrorCodes.InvalidToken ? "The sign-in took too long or was already used. Sign in again." : Describe(errorCode);
 }

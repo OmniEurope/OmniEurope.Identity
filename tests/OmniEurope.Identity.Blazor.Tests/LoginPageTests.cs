@@ -73,7 +73,68 @@ public sealed class LoginPageTests : BunitContext
         Assert.Equal(IdentityPagePaths.ForgotPassword, page.Find("nav a").GetAttribute("href"));
     }
 
-    private FakeIdentityServer Serve(bool twoFactor, bool refuse = false, IdentityFeatures? features = null)
+    [Theory]
+    [InlineData(IdentityErrorCodes.InvalidToken, "The sign-in took too long or was already used. Sign in again.")]
+    [InlineData(IdentityErrorCodes.LockedOut, "Too many failed attempts. Try again later.")]
+    [InlineData(IdentityErrorCodes.AccountDisabled, "This account is disabled.")]
+    public void A_second_step_that_can_no_longer_succeed_goes_back_to_the_password_step(string code, string message)
+    {
+        Serve(twoFactor: true, twoFactorError: code);
+        var page = Render<Login>();
+
+        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#oe-identity-password").Change("correct horse");
+        page.Find("form").Submit();
+        page.WaitForElement("#oe-identity-code").Change("123456");
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => Assert.Equal(message, page.Find("[role=alert]").TextContent));
+        Assert.Empty(page.FindAll("#oe-identity-code"));
+        Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
+        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        Assert.False(Services.GetRequiredService<IdentitySession>().HasAccessToken);
+    }
+
+    [Fact]
+    public void A_wrong_code_stays_on_the_second_step_with_an_empty_code()
+    {
+        Serve(twoFactor: true, twoFactorError: IdentityErrorCodes.InvalidTwoFactorCode);
+        var page = Render<Login>();
+
+        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#oe-identity-password").Change("correct horse");
+        page.Find("form").Submit();
+        page.WaitForElement("#oe-identity-code").Change("000000");
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", page.Find("[role=alert]").TextContent));
+        Assert.Equal(string.Empty, page.Find("#oe-identity-code").GetAttribute("value") ?? string.Empty);
+        Assert.Empty(page.FindAll("#oe-identity-password"));
+    }
+
+    [Fact]
+    public void Another_account_can_be_chosen_from_the_second_step()
+    {
+        var server = Serve(twoFactor: true, twoFactorError: IdentityErrorCodes.InvalidTwoFactorCode);
+        var page = Render<Login>();
+
+        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#oe-identity-password").Change("correct horse");
+        page.Find("form").Submit();
+        page.WaitForElement("#oe-identity-code").Change("000000");
+        page.Find("form").Submit();
+        page.WaitForElement("[role=alert]");
+        page.Find("button.oe-identity-login-back").Click();
+
+        page.WaitForElement("#oe-identity-email");
+        Assert.Equal(string.Empty, page.Find("#oe-identity-email").GetAttribute("value") ?? string.Empty);
+        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        Assert.Empty(page.FindAll("#oe-identity-code"));
+        Assert.Empty(page.FindAll("[role=alert]"));
+        Assert.Equal(1, server.CountFor("/login/two-factor"));
+    }
+
+    private FakeIdentityServer Serve(bool twoFactor, bool refuse = false, IdentityFeatures? features = null, string? twoFactorError = null)
     {
         var server = new FakeIdentityServer((request, _) => Task.FromResult(Answer(request.RequestUri!.AbsolutePath)));
         Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
@@ -86,6 +147,7 @@ public sealed class LoginPageTests : BunitContext
             "/api/identity/features" => FakeIdentityServer.Json(features ?? Features),
             "/api/identity/login" when refuse => FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials),
             "/api/identity/login" when twoFactor => FakeIdentityServer.Json(new LoginResult(null, null, true, "step")),
+            "/api/identity/login/two-factor" when twoFactorError is not null => FakeIdentityServer.Problem(HttpStatusCode.BadRequest, twoFactorError),
             "/api/identity/login" or "/api/identity/login/two-factor" =>
                 FakeIdentityServer.Json(new LoginResult(Token, DateTimeOffset.UtcNow.AddMinutes(15), false, null)),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),

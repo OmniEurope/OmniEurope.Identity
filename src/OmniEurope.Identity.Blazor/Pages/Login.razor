@@ -42,11 +42,12 @@
             </p>
             <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Continue</button></p>
         </EditForm>
+        <p><button type="button" class="oe-identity-login-back" disabled="@_busy" @onclick="UseAnotherAccount">Use another account</button></p>
     }
 
     @if (_error is not null)
     {
-        <p role="alert">@IdentityMessages.Describe(_error)</p>
+        <p role="alert">@IdentityMessages.DescribeForTwoFactorSignIn(_error)</p>
     }
 </section>
 
@@ -81,6 +82,22 @@
         _busy = false;
         _second.Code = string.Empty;
         Handle(result);
+
+        // An expired or used second-step token, a lock or a disabled account cannot succeed with another code: the sign-in
+        // starts again from the password.
+        if (result.ErrorCode is IdentityErrorCodes.InvalidToken or IdentityErrorCodes.LockedOut or IdentityErrorCodes.AccountDisabled)
+        {
+            _twoFactorToken = null;
+        }
+    }
+
+    private void UseAnotherAccount()
+    {
+        _twoFactorToken = null;
+        _second.Code = string.Empty;
+        _credentials.Email = string.Empty;
+        _credentials.Password = string.Empty;
+        _error = null;
     }
 
     private void Handle(IdentityCallResult<LoginResult> result)

@@ -203,6 +203,13 @@ public sealed class IdentityMessagesTests
     }
 
     [Fact]
+    public void A_refused_second_step_token_is_described_as_an_expired_sign_in()
+    {
+        Assert.Equal("The sign-in took too long or was already used. Sign in again.", IdentityMessages.DescribeForTwoFactorSignIn(IdentityErrorCodes.InvalidToken));
+        Assert.Equal(IdentityMessages.Describe(IdentityErrorCodes.InvalidTwoFactorCode), IdentityMessages.DescribeForTwoFactorSignIn(IdentityErrorCodes.InvalidTwoFactorCode));
+    }
+
+    [Fact]
     public void Every_error_code_of_the_contracts_has_a_sentence_of_its_own()
     {
         var codes = typeof(IdentityErrorCodes).GetFields().Select(field => (string)field.GetValue(null)!).ToList();
