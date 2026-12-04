@@ -75,6 +75,8 @@ public static class OmniIdentityServiceCollectionExtensions
         services.AddScoped<CurrentOrganization>();
         services.AddScoped<ICurrentOrganization>(provider => provider.GetRequiredService<CurrentOrganization>());
         services.AddScoped<IIdentityAuthorization, IdentityAuthorizationService>();
+        // First, so the no-store mark is armed before the organization check can answer.
+        services.AddTransient<IStartupFilter, IdentityNoStoreStartupFilter>();
         services.AddTransient<IStartupFilter, CurrentOrganizationStartupFilter>();
         services.AddHostedService<IdentityStartupService>();
         services.AddHostedService<SessionCleanupService>();
