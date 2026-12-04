@@ -29,6 +29,7 @@ internal sealed class OrganizationService(
     TimeProvider time)
 {
     private const int MaximumRolesPerMember = 50;
+    private const int MaximumSlugAttempts = 3;
 
     public async Task<Outcome<OrganizationSummary>> CreateAsync(Guid userId, CreateOrganizationRequest? request, CancellationToken cancellationToken)
     {
@@ -44,13 +45,38 @@ internal sealed class OrganizationService(
 
         var now = time.GetUtcNow().UtcDateTime;
         var name = request!.Name.Trim();
-        var organization = new OmniOrganization { Id = Guid.NewGuid(), Name = name, Slug = await UniqueSlugAsync(name, cancellationToken).ConfigureAwait(false), CreatedAt = now };
-        db.Organizations.Add(organization);
-        db.Members.Add(new OmniOrganizationMember { OrganizationId = organization.Id, UserId = userId, JoinedAt = now });
         var ownerRoles = await db.Roles.Where(role => role.IsOwnerRole).Select(role => role.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        db.UserRoles.AddRange(ownerRoles.Select(roleId => new OmniUserRole { Id = Guid.NewGuid(), UserId = userId, RoleId = roleId, OrganizationId = organization.Id }));
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return new OrganizationSummary(organization.Id, organization.Name, organization.Slug, UserProfiles.Utc(now));
+        for (var attempt = 1; ; attempt++)
+        {
+            var organization = new OmniOrganization { Id = Guid.NewGuid(), Name = name, Slug = await UniqueSlugAsync(name, cancellationToken).ConfigureAwait(false), CreatedAt = now };
+            var member = new OmniOrganizationMember { OrganizationId = organization.Id, UserId = userId, JoinedAt = now };
+            var assignments = ownerRoles.Select(roleId => new OmniUserRole { Id = Guid.NewGuid(), UserId = userId, RoleId = roleId, OrganizationId = organization.Id }).ToList();
+            db.Organizations.Add(organization);
+            db.Members.Add(member);
+            db.UserRoles.AddRange(assignments);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                return new OrganizationSummary(organization.Id, organization.Name, organization.Slug, UserProfiles.Utc(now));
+            }
+            catch (DbUpdateException)
+            {
+                // Another creation of the same name can save the chosen slug between the read and this save; the unique index refuses
+                // this one, which then takes the next free slug. Any other refusal is not a taken slug and surfaces as it is.
+                db.Detach(organization);
+                db.Detach(member);
+                assignments.ForEach(db.Detach);
+                if (!await db.Organizations.AnyAsync(row => row.Slug == organization.Slug, cancellationToken).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                if (attempt == MaximumSlugAttempts)
+                {
+                    return IdentityErrors.SlugContention;
+                }
+            }
+        }
     }
 
     public async Task<Outcome<IReadOnlyList<OrganizationMemberSummary>>> ListMembersAsync(Guid actorId, Guid organizationId, CancellationToken cancellationToken)
@@ -247,11 +273,18 @@ internal sealed class OrganizationService(
         return user is { EmailConfirmed: false } && features.EmailConfirmationRequired ? null : user;
     }
 
+    // The slug of the name, or the first free "-2", "-3"... after it, read in one statement whatever the number of organizations sharing
+    // that slug. A slug has at most 100 characters and the stored slug 120, so a suffix always fits.
     private async Task<string> UniqueSlugAsync(string name, CancellationToken cancellationToken)
     {
         var baseSlug = Slugs.From(name);
+        var prefix = baseSlug + "-";
+        var taken = (await db.Organizations.AsNoTracking()
+            .Where(organization => organization.Slug == baseSlug || organization.Slug.StartsWith(prefix))
+            .Select(organization => organization.Slug)
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
         var slug = baseSlug;
-        for (var suffix = 2; await db.Organizations.AnyAsync(organization => organization.Slug == slug, cancellationToken).ConfigureAwait(false); suffix++)
+        for (var suffix = 2; taken.Contains(slug); suffix++)
         {
             slug = $"{baseSlug}-{suffix}";
         }

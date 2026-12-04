@@ -46,6 +46,10 @@ internal static class IdentityErrors
     public static IdentityError TooManyRequests { get; } =
         new(StatusCodes.Status429TooManyRequests, IdentityErrorCodes.TooManyRequests, "Too many requests: wait before trying again.");
 
+    // Other organizations of the same name kept taking the slug this one chose: the creation can be sent again.
+    public static IdentityError SlugContention { get; } =
+        new(StatusCodes.Status429TooManyRequests, IdentityErrorCodes.TooManyRequests, "Organizations with this name are being created at the same moment: try again.");
+
     public static IdentityError LastOwner { get; } =
         new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastOwner, "The organization must keep at least one owner.");
 

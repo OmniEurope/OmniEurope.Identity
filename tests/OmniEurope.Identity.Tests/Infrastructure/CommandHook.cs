@@ -9,13 +9,15 @@ namespace OmniEurope.Identity.Tests.Infrastructure;
 /// <summary>
 /// Runs an action once, just before the first database command that matches, so a concurrent request or a change made by the
 /// application lands exactly between two statements of the request under test. The action runs before the command, on the same
-/// asynchronous flow, and the command then runs as usual.
+/// asynchronous flow, and the command then runs as usual. It can also run an action just before the next transaction starts, which
+/// lands between the checks of a request and the writes it saves together.
 /// </summary>
-public sealed partial class CommandHook : DbCommandInterceptor
+public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionInterceptor
 {
     private readonly Lock gate = new();
     private Func<DbCommand, bool>? match;
     private Func<Task>? action;
+    private Func<Task>? beforeTransaction;
 
     /// <summary>How many times an armed action ran.</summary>
     public int Fired { get; private set; }
@@ -30,6 +32,37 @@ public sealed partial class CommandHook : DbCommandInterceptor
             match = when;
             action = run;
         }
+    }
+
+    /// <summary>Runs the action once, just before the next transaction of the test context begins.</summary>
+    public void ArmBeforeTransaction(Func<Task> run)
+    {
+        lock (gate)
+        {
+            beforeTransaction = run;
+        }
+    }
+
+    public async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+        DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
+    {
+        Func<Task>? run;
+        lock (gate)
+        {
+            run = beforeTransaction;
+            beforeTransaction = null;
+            if (run is not null)
+            {
+                Fired++;
+            }
+        }
+
+        if (run is not null)
+        {
+            await run();
+        }
+
+        return result;
     }
 
     /// <summary>An UPDATE of the identity table whose SET clause assigns exactly these columns.</summary>
