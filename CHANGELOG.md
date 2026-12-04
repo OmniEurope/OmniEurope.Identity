@@ -7,6 +7,7 @@ project uses Semantic Versioning.
 
 ### Added
 
+- Blazor client: `IdentityMessages.DescribeForTwoFactorSignIn`.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
   justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
@@ -21,6 +22,7 @@ project uses Semantic Versioning.
 
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
   token is dropped and the user stays signed out.
+- Server: changing the password also ends the password reset links sent before the change.
 
 ### Fixed
 
@@ -31,6 +33,17 @@ project uses Semantic Versioning.
 - Blazor client: busy buttons render `aria-busy="true"` while a call is in flight and `aria-busy="false"` at rest.
 - Blazor client: `RedirectToLogin` without a cascading authentication state fails at initialization with its own
   message; the profile page no longer shows "Loading." next to the reason a refused profile gives.
+- Server: creating an organization reads the slugs already taken in one statement, and a creation whose slug another
+  one saved first takes the next free slug instead of failing with 500 (429 `too_many_requests` after three lost races).
+- Server: a role that already holds the owner role name stops the startup with a message naming the option to change,
+  and two instances starting together on an empty database no longer fail on the owner role.
+- Blazor client: at the authenticator step, an expired or used sign-in, a lock or a disabled account goes back to the
+  password step with a fitting message, and "Use another account" leaves the step.
+- Blazor client: leaving the organization worked in clears the selection, and "Work in no organization" clears it at
+  any time.
+- Blazor client: a renewal whose token changes the user's claims (name, administrator flag) updates the authentication
+  state; the roles page shows a refused permission list.
+- Demo: every answer carries a `Cache-Control` header.
 
 ## [1.0.0] - 2026-11-29
 
