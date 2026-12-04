@@ -40,7 +40,7 @@ public sealed class IdentitySession : IDisposable
         _timeProvider = timeProvider;
     }
 
-    /// <summary>Raised when the user signs in, signs out, or the session ends on the server.</summary>
+    /// <summary>Raised when the user signs in, signs out, the session ends on the server, or a renewal changes the user's claims.</summary>
     public event Action? Changed;
 
     /// <summary>True while an access token is held.</summary>
@@ -183,7 +183,7 @@ public sealed class IdentitySession : IDisposable
         response.EnsureSuccessStatusCode();
         var token = await response.Content.ReadFromJsonAsync<AccessTokenResponse>().ConfigureAwait(false)
             ?? throw new InvalidOperationException("The renewal answered no access token.");
-        bool wasSignedIn;
+        string? previous;
         lock (_gate)
         {
             if (_generation != generation)
@@ -192,11 +192,12 @@ public sealed class IdentitySession : IDisposable
                 return false;
             }
 
-            wasSignedIn = _accessToken is not null;
+            previous = _accessToken;
             Store(token.AccessToken, token.ExpiresAt);
         }
 
-        if (!wasSignedIn)
+        // The server recomputes the name and the administrator flag in every token: a change is shown at once.
+        if (previous is null || !AccessTokenClaims.DescribeTheSameUser(previous, token.AccessToken))
         {
             Changed?.Invoke();
         }

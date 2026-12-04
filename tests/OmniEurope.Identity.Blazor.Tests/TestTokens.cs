@@ -5,10 +5,13 @@ namespace OmniEurope.Identity.Blazor.Tests;
 /// <summary>Builds tokens shaped like the server's; the client only reads their payload.</summary>
 internal static class TestTokens
 {
-    internal static string For(string userId, string name, string email, bool administrator = false)
+    // A serial above zero adds the claims that differ in every token the server issues: identifier and times.
+    internal static string For(string userId, string name, string email, bool administrator = false, int serial = 0)
     {
         var admin = administrator ? ",\"oe_admin\":\"true\"" : string.Empty;
-        var payload = $$"""{"sub":"{{userId}}","name":"{{name}}","email":"{{email}}"{{admin}},"role":["reader","writer"]}""";
+        var issued = 1_767_254_400 + serial;
+        var perToken = serial > 0 ? $$""","jti":"t{{serial}}","iat":{{issued}},"nbf":{{issued}},"exp":{{issued + 900}}""" : string.Empty;
+        var payload = $$"""{"sub":"{{userId}}","name":"{{name}}","email":"{{email}}"{{admin}},"role":["reader","writer"]{{perToken}}}""";
         return $"{Encode("""{"alg":"HS256","typ":"JWT"}""")}.{Encode(payload)}.signature";
     }
 

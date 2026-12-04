@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
@@ -180,6 +182,54 @@ public sealed class IdentitySessionTests
         Assert.False(harness.Session.HasAccessToken);
         Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
         Assert.Empty(harness.Server.Requests);
+    }
+
+    [Fact]
+    public async Task A_renewal_that_changes_the_name_or_the_administrator_flag_shows_the_new_claims()
+    {
+        var answers = new Queue<string>([
+            TestTokens.For("u1", "Ada", "ada@example.test", serial: 1),
+            TestTokens.For("u1", "Ada Lovelace", "ada@example.test", administrator: true, serial: 2),
+        ]);
+        using var harness = HarnessAnswering(answers);
+        var provider = harness.Services.GetRequiredService<AuthenticationStateProvider>();
+        await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+        Task<AuthenticationState>? changed = null;
+        provider.AuthenticationStateChanged += state => changed = state;
+
+        Assert.True(await harness.Session.RenewAsync());
+
+        Assert.NotNull(changed);
+        var user = (await changed).User;
+        Assert.Equal("Ada Lovelace", user.Identity!.Name);
+        Assert.True(user.HasClaim(IdentityClaimTypes.Administrator, "true"));
+    }
+
+    [Fact]
+    public async Task A_renewal_with_the_same_claims_raises_no_change()
+    {
+        var answers = new Queue<string>([
+            TestTokens.For("u1", "Ada", "ada@example.test", serial: 1),
+            TestTokens.For("u1", "Ada", "ada@example.test", serial: 2),
+        ]);
+        using var harness = HarnessAnswering(answers);
+        await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken);
+        var changes = 0;
+        harness.Session.Changed += () => changes++;
+
+        Assert.True(await harness.Session.RenewAsync());
+
+        Assert.Equal(0, changes);
+        Assert.Equal(TestTokens.For("u1", "Ada", "ada@example.test", serial: 2), await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static ClientHarness HarnessAnswering(Queue<string> tokens)
+    {
+        ClientHarness harness = null!;
+        var server = new FakeIdentityServer((_, _) => Task.FromResult(
+            FakeIdentityServer.Json(new AccessTokenResponse(tokens.Dequeue(), harness.Clock.GetUtcNow().AddMinutes(15)))));
+        harness = new ClientHarness(server);
+        return harness;
     }
 
     private static ClientHarness HarnessAnswering(string token)
