@@ -38,6 +38,22 @@ public sealed class ChangePasswordTests
     }
 
     [Fact]
+    public async Task Changing_the_password_ends_the_reset_links_sent_before()
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.Email.ConfirmationMode = EmailConfirmationMode.Optional });
+        var session = await host.SignInAsync("stale-link@example.test");
+        await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest("stale-link@example.test"));
+        var earlierLink = host.Email!.Last("reset", "stale-link@example.test");
+
+        var change = await host.PostAsync(IdentityRoutes.ChangePassword, new ChangePasswordRequest(Password, NewPassword), session.AccessToken);
+        var reset = await host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(earlierLink.Token, "a-password-set-by-the-link"));
+
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        await AssertProblemAsync(reset, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
+        Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync("stale-link@example.test", NewPassword)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_weak_new_password_is_refused()
     {
         await using var host = await StartAsync();

@@ -81,7 +81,10 @@ internal sealed class AccountService(
         return await profiles.ToProfileAsync(user, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Changes the password, closes every other session of the user and ends the sign-ins waiting for their second step.</summary>
+    /// <summary>
+    /// Changes the password, closes every other session of the user, ends the sign-ins waiting for their second step and the password
+    /// reset links sent before.
+    /// </summary>
     public async Task<IdentityError?> ChangePasswordAsync(Guid userId, Guid? currentSessionId, ChangePasswordRequest? request, CancellationToken cancellationToken)
     {
         var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
@@ -102,6 +105,8 @@ internal sealed class AccountService(
         await sessions.RevokeAllAsync(user.Id, currentSessionId, cancellationToken).ConfigureAwait(false);
         // A sign-in that passed the old password must not finish with the second step after the password changed.
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
+        // A reset link sent before (to someone who asked for it, or read the mailbox) must not set the password over the new one.
+        await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
         return null;
     }
 
