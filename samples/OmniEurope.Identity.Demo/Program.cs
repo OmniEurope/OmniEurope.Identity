@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 using OmniEurope.Identity;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Demo;
@@ -34,6 +35,27 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<DemoDbContext>().Database.EnsureCreatedAsync();
 }
 
+// Every answer says how long it may be kept: fingerprinted assets keep the header the static assets set, the page shell
+// and the API answers are never stored, so a rebuilt client is never mixed with an old cached page.
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        var isPage = headers.ContentType.ToString().StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
+        if (isPage || !headers.ContainsKey(HeaderNames.CacheControl))
+        {
+            headers.CacheControl = "no-store";
+        }
+
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
+
+// After the header rule, so the 401 and 403 answers of authentication and authorization get it too.
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapStaticAssets();
 app.MapOmniIdentity();
 DemoEndpoints.Map(app);
