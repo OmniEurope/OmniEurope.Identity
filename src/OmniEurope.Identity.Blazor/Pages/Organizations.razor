@@ -2,9 +2,15 @@
 @attribute [Authorize]
 @inject IdentityOrganizationClient Client
 @inject CurrentOrganization Current
+@inject IdentitySession Session
 
 <section class="oe-identity oe-identity-organizations">
     <h1>Organizations</h1>
+
+    @if (Current.Id is not null)
+    {
+        <p><button type="button" class="oe-identity-organization-none" @onclick="WorkInNoOrganizationAsync">Work in no organization</button></p>
+    }
 
     @if (_mine is not null)
     {
@@ -131,12 +137,36 @@
     private async Task RemoveAsync(OrganizationMemberSummary member)
     {
         _busy = true;
-        var result = await Client.RemoveMemberAsync(_shown!.OrganizationId, member.UserId);
+        var organizationId = _shown!.OrganizationId;
+        var result = await Client.RemoveMemberAsync(organizationId, member.UserId);
         _busy = false;
         _error = result.ErrorCode;
-        if (result.Succeeded)
+        if (!result.Succeeded)
+        {
+            return;
+        }
+
+        var user = AccessTokenClaims.ToPrincipal(await Session.GetAccessTokenAsync());
+        if (!user.HasClaim(IdentityClaimTypes.UserId, member.UserId.ToString()))
         {
             await ShowMembersAsync(_shown);
+            return;
         }
+
+        // The user left the organization: the server refuses every request still scoped to it, so the selection goes first.
+        if (Current.Id == organizationId)
+        {
+            Current.Select(null);
+        }
+
+        _shown = null;
+        _members = null;
+        await LoadAsync();
+    }
+
+    private async Task WorkInNoOrganizationAsync()
+    {
+        Current.Select(null);
+        await LoadAsync();
     }
 }
