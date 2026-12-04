@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
@@ -179,6 +181,65 @@ public sealed class HostingTests
         Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
         await AssertProblemAsync(third, HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests);
         Assert.Equal(HttpStatusCode.Accepted, otherEndpoint.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(IdentityRoutes.Register)]
+    [InlineData(IdentityRoutes.Login)]
+    [InlineData(IdentityRoutes.LoginTwoFactor)]
+    [InlineData(IdentityRoutes.ForgotPassword)]
+    [InlineData(IdentityRoutes.ResetPassword)]
+    [InlineData(IdentityRoutes.ConfirmEmail)]
+    [InlineData(IdentityRoutes.ResendConfirmation)]
+    public async Task Every_rate_limited_route_answers_429_past_the_limit_for_one_address_only(string route)
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            Identity = options =>
+            {
+                options.RateLimiting.Enabled = true;
+                options.RateLimiting.PermitLimit = 2;
+                options.RateLimiting.Window = TimeSpan.FromMinutes(10);
+            },
+        });
+        var body = RateLimitedBody(route);
+
+        var first = await host.PostAsync(route, body);
+        var second = await host.PostAsync(route, body);
+        var third = await host.PostAsync(route, body);
+        var otherAddress = await PostFromAsync(host, IPAddress.Parse("192.0.2.10"), route, body);
+
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, first.StatusCode);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, second.StatusCode);
+        await AssertProblemAsync(third, HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests);
+        Assert.NotEqual(StatusCodes.Status429TooManyRequests, otherAddress);
+    }
+
+    private static object RateLimitedBody(string route) => route switch
+    {
+        IdentityRoutes.Register => new RegisterRequest("limited@example.test", Password, "Limited"),
+        IdentityRoutes.Login => new LoginRequest("limited@example.test", Password),
+        IdentityRoutes.LoginTwoFactor => new TwoFactorLoginRequest("no-such-token", "000000"),
+        IdentityRoutes.ForgotPassword => new ForgotPasswordRequest("limited@example.test"),
+        IdentityRoutes.ResetPassword => new ResetPasswordRequest("no-such-token", "a-brand-new-password"),
+        IdentityRoutes.ConfirmEmail => new ConfirmEmailRequest("no-such-token", Password),
+        _ => new ResendConfirmationRequest("limited@example.test"),
+    };
+
+    /// <summary>Posts from a given remote address, which the test client cannot set, and returns the status code.</summary>
+    private static async Task<int> PostFromAsync(IdentityTestHost host, IPAddress address, string route, object body)
+    {
+        var context = await host.App.GetTestServer().SendAsync(
+            context =>
+            {
+                context.Connection.RemoteIpAddress = address;
+                context.Request.Method = HttpMethods.Post;
+                context.Request.Path = $"{Prefix}/{route}";
+                context.Request.ContentType = "application/json";
+                context.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body, body.GetType(), Json));
+            },
+            TestContext.Current.CancellationToken);
+        return context.Response.StatusCode;
     }
 
     [Fact]
