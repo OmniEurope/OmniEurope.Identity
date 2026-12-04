@@ -13,7 +13,8 @@ The front end never references the server package, so no database or hashing cod
 
 ## Status
 
-Version 1.0.0 is the first release.
+Version 1.0.0 is the first release. Changes made since then are listed under `Unreleased` in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Security model
 
@@ -328,6 +329,11 @@ gate expects exactly one report per test project.
   the first update of the transaction.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
   them.
+- Rate limit counters live in the memory of each instance: behind N instances the effective limit is N times higher,
+  and a restart resets them.
+- With organizations enabled, the organization check runs first in the pipeline, before the application's CORS and
+  exception handling middleware: its 400 (invalid `X-Organization-Id`) and 403 (not a member) answers carry no CORS
+  headers, so a client on another origin sees them as a network failure (`unreachable`).
 
 ## Not in 1.0
 
@@ -346,6 +352,19 @@ gate expects exactly one report per test project.
 | Microsoft.EntityFrameworkCore, .Relational | MIT | Storage, provider-neutral, set-based updates |
 | Microsoft.AspNetCore.Components.Authorization, .Web, .WebAssembly | MIT | Blazor client |
 | Microsoft.Extensions.Http | MIT | HTTP client factory |
+
+Tests and demo only (not dependencies of the packages):
+
+| Package | Licence | Why |
+| --- | --- | --- |
+| xunit.v3 | Apache-2.0 | Test framework |
+| Microsoft.Testing.Extensions.TrxReport | MIT | Test result files |
+| coverlet.MTP | MIT | Coverage reports for the gates |
+| bunit | MIT | Rendering the Blazor pages in tests |
+| Microsoft.AspNetCore.Mvc.Testing | MIT | In-memory test server |
+| Microsoft.EntityFrameworkCore.Sqlite | MIT | Test and demo database |
+| Microsoft.Extensions.TimeProvider.Testing | MIT | Controlled clock in tests |
+| Microsoft.AspNetCore.Components.WebAssembly.Server | MIT | Demo host serving the WebAssembly client |
 
 ## Licence
 

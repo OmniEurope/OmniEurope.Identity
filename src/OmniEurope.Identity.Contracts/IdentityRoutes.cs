@@ -23,7 +23,9 @@ public static class IdentityRoutes
 
     /// <summary>
     /// POST, no body: rotates the session cookie and answers <see cref="AccessTokenResponse"/>. A token rotated moments ago (reuse grace)
-    /// gets the access token only and the cookie is left as it is.
+    /// gets a new access token for the same session; after a lost response it also gets a new cookie, while a request that ran at the
+    /// same moment as the rotation leaves the cookie as it is. Without a session cookie (an anonymous visitor) the answer is 204 with no
+    /// body and no cookie; a cookie the server does not accept answers 401 <see cref="IdentityErrorCodes.SessionExpired"/> and clears it.
     /// </summary>
     public const string Refresh = "session/refresh";
 
