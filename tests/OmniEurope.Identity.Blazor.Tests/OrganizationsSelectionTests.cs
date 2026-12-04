@@ -49,6 +49,20 @@ public sealed class OrganizationsSelectionTests : BunitContext
     }
 
     [Fact]
+    public void Leaving_an_organization_while_none_is_selected_reloads_the_list_and_selects_nothing()
+    {
+        Serve();
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+
+        RemoveFrom(page, Bureau, "Ada");
+
+        page.WaitForAssertion(() => Assert.Equal(["Atelier"], page.FindAll("tbody td:first-child").Select(cell => cell.TextContent)));
+        Assert.Null(Services.GetRequiredService<CurrentOrganization>().Id);
+        Assert.Empty(page.FindAll("#oe-identity-members"));
+    }
+
+    [Fact]
     public void Removing_another_member_keeps_the_members_shown_and_the_selection()
     {
         var server = Serve();
