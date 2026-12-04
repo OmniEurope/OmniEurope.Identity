@@ -1,5 +1,8 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using OmniEurope.Identity.Contracts;
+using OmniEurope.Identity.Data;
 using OmniEurope.Identity.Tests.Infrastructure;
 using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
@@ -52,6 +55,39 @@ public sealed class RegistrationAndLoginTests
         Assert.Equal(wrongTitle, unknownTitle);
         Assert.Null(CookieOf(wrongPassword));
         Assert.Null(CookieOf(unknownEmail));
+    }
+
+    // An unknown address and a locked account check a stand-in hash, so they cost the same single verification as a wrong password and
+    // the timing does not tell them apart; a locked account never checks its own hash, so its answer says nothing about the password.
+    [Theory]
+    [InlineData("nobody@example.test", "not-the-password", HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials, false)]
+    [InlineData("locked@example.test", Password, HttpStatusCode.Forbidden, IdentityErrorCodes.LockedOut, false)]
+    [InlineData("known@example.test", "not-the-password", HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials, true)]
+    public async Task A_refused_password_step_checks_exactly_one_hash(string email, string password, HttpStatusCode status, string code, bool checksOwnHash)
+    {
+        var hasher = new CountingPasswordHasher();
+        await using var host = await StartAsync(new HostSettings { Services = services => services.AddSingleton<IIdentityPasswordHasher>(hasher) });
+        await host.RegisterAsync("known@example.test");
+        var locked = await host.RegisterAsync("locked@example.test");
+        var lockedUntil = host.Time.GetUtcNow().UtcDateTime.AddMinutes(10);
+        await host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == locked.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.LockoutEndsAt, lockedUntil), TestContext.Current.CancellationToken));
+        var storedHashes = await host.WithDbAsync(db => db.Set<OmniUser>()
+            .ToDictionaryAsync(user => user.NormalizedEmail, user => user.PasswordHash!, TestContext.Current.CancellationToken));
+        hasher.VerifiedHashes.Clear();
+
+        var response = await host.LoginAsync(email, password);
+
+        await AssertProblemAsync(response, status, code);
+        var verified = Assert.Single(hasher.VerifiedHashes);
+        if (checksOwnHash)
+        {
+            Assert.Equal(storedHashes[Internal.InputRules.NormalizeEmail(email)], verified);
+        }
+        else
+        {
+            Assert.DoesNotContain(verified, storedHashes.Values);
+        }
     }
 
     [Fact]
