@@ -23,6 +23,8 @@ project uses Semantic Versioning.
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
   token is dropped and the user stays signed out.
 - Server: changing the password also ends the password reset links sent before the change.
+- Server: every identity answer carries `Cache-Control: no-store` (tokens, profiles and refusals, including those of the
+  authorization middleware and of the organization check).
 
 ### Fixed
 

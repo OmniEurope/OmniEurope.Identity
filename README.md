@@ -116,6 +116,8 @@ host starts, because startup creates the organization owner role and applies the
 - `session/refresh` and `session/logout` require the `X-Identity-Session` header, which forces a CORS preflight.
 - `session/refresh` without a session cookie (an anonymous visitor) answers 204 with no body and sets no cookie. A
   cookie the server does not accept still answers 401 `session_expired` and clears the cookie.
+- Every answer below the prefix carries `Cache-Control: no-store`, refusals included, so no token or profile is kept
+  by a cache.
 - Every authenticated request checks that the session is still open and the user enabled, so logout, password reset
   and disabling take effect at once (one database query per request).
 
