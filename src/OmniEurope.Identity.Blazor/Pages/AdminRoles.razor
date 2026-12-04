@@ -79,8 +79,10 @@
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        _permissions = (await Admin.ListPermissionsAsync()).Value;
         await LoadAsync();
+        var permissions = await Admin.ListPermissionsAsync();
+        _permissions = permissions.Value;
+        _error ??= permissions.ErrorCode;
     }
 
     private async Task LoadAsync()
