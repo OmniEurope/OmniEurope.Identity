@@ -195,6 +195,25 @@ public sealed class EmailFlowTests
         Assert.DoesNotContain(host.Email.Sent, sent => sent.Email == "unknown@example.test");
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Resend_confirmation_answers_202_and_sends_nothing_to_a_confirmed_or_disabled_account(bool confirmed, bool disabled)
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true });
+        var user = await host.RegisterAsync("settled@example.test");
+        await host.WithDbAsync(db => db.Set<Data.OmniUser>().Where(row => row.Id == user.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.EmailConfirmed, confirmed).SetProperty(row => row.IsDisabled, disabled),
+                TestContext.Current.CancellationToken));
+        var sentBefore = host.Email!.Sent.Count;
+
+        var response = await host.PostAsync(IdentityRoutes.ResendConfirmation, new ResendConfirmationRequest("settled@example.test"));
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(sentBefore, host.Email.Sent.Count);
+    }
+
     [Fact]
     public async Task Optional_confirmation_sends_the_link_but_lets_the_user_sign_in()
     {
