@@ -44,6 +44,10 @@ public sealed class OrganizationSlugTests
         Assert.Equal($"{name}-2", second.Slug);
         var stored = await host.WithDbAsync(db => db.Set<OmniOrganization>().Where(row => row.Id == second.Id).Select(row => row.Slug).SingleAsync(TestContext.Current.CancellationToken));
         Assert.Equal(second.Slug, stored);
+        // SQLite does not enforce the column length, so the slug is checked against the length the model declares.
+        var maxLength = await host.WithDbAsync(db => Task.FromResult(db.Model.FindEntityType(typeof(OmniOrganization))!.FindProperty(nameof(OmniOrganization.Slug))!.GetMaxLength()));
+        Assert.NotNull(maxLength);
+        Assert.True(second.Slug.Length <= maxLength, $"{second.Slug.Length} characters for a column of {maxLength}");
     }
 
     [Fact]
