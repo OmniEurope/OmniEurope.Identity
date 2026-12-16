@@ -19,8 +19,8 @@ project uses Semantic Versioning.
   does not read the 204, so update the client and server packages together.
 
 ### Security
-- Dependencies: the framework packages move to 10.0.16 and 11.0.1, and `Microsoft.Bcl.Cryptography` is pinned to those versions, which removes the known high severity advisories on `Microsoft.Extensions.Validation` 10.0.15 and `Microsoft.Bcl.Cryptography` 10.0.2.
 
+- Dependencies: the framework packages move to 10.0.16 and 11.0.1, and `Microsoft.Bcl.Cryptography` is pinned to those versions, which removes the known high severity advisories on `Microsoft.Extensions.Validation` 10.0.15 and `Microsoft.Bcl.Cryptography` 10.0.2.
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
   token is dropped and the user stays signed out.
 - Server: changing the password also ends the password reset links sent before the change.
