@@ -49,7 +49,8 @@ Passwords, tokens, recovery codes and authenticator secrets are never logged.
 
 ```csharp
 using OmniEurope.Identity;
-using OmniEurope.Identity.DependencyInjection; // AddOmniIdentity; MapOmniIdentity is in Microsoft.AspNetCore.Builder
+using OmniEurope.Identity.DependencyInjection; // AddOmniIdentity
+using OmniEurope.Identity.Routing; // MapOmniIdentity
 
 // The application's own context: call modelBuilder.ApplyOmniIdentityModel() in OnModelCreating.
 builder.Services.AddDbContext<AppDbContext>(db => db.UseNpgsql(connectionString));

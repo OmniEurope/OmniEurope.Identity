@@ -15,8 +15,8 @@ project uses Semantic Versioning.
 
 - Server, breaking for source: `AddOmniIdentity` (`OmniIdentityServiceCollectionExtensions`) moves to the namespace
   `OmniEurope.Identity.DependencyInjection` and `MapOmniIdentity` (`OmniIdentityEndpointRouteBuilderExtensions`) moves to
-  `Microsoft.AspNetCore.Builder`; type and method names are unchanged. A web host with implicit usings finds `MapOmniIdentity`
-  without change and adds `using OmniEurope.Identity.DependencyInjection;` for `AddOmniIdentity`. The root namespace no longer
+  `OmniEurope.Identity.Routing`; type and method names are unchanged. A host adds
+  `using OmniEurope.Identity.DependencyInjection;` and `using OmniEurope.Identity.Routing;`. The root namespace no longer
   depends on the namespaces it is used by, which removes a namespace dependency cycle.
 - Server: `POST session/refresh` without a session cookie answers 204 with no body and sets no cookie, instead of 401
   `session_expired`, so an anonymous visitor leaves no error in the browser console. A refused cookie still answers 401

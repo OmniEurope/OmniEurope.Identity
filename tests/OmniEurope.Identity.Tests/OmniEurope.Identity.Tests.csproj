@@ -24,6 +24,7 @@
     <Using Include="OmniEurope.Identity.Contracts" />
     <Using Include="OmniEurope.Identity.Data" />
     <Using Include="OmniEurope.Identity.DependencyInjection" />
+    <Using Include="OmniEurope.Identity.Routing" />
     <Using Include="OmniEurope.Identity.Internal" />
     <Using Include="OmniEurope.Identity.Tests.Infrastructure" />
     <Using Include="OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost" Static="true" />
