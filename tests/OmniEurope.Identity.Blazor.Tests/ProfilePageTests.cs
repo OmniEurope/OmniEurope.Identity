@@ -1,8 +1,5 @@
-using System.Net;
-using AngleSharp.Dom;
 using Bunit;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
+using AngleSharp.Dom;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -46,7 +43,7 @@ public sealed class ProfilePageTests : BunitContext
 
         var page = Render<Profile>();
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Empty(page.FindAll("form"));
         Assert.Empty(page.FindAll("[role=status]"));
     }
@@ -83,7 +80,7 @@ public sealed class ProfilePageTests : BunitContext
         page.Find("#oe-identity-display-name").Change(" ");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.Equal("A field is missing or malformed.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "A field is missing or malformed.");
         Assert.Empty(page.FindAll("[role=status]"));
     }
 
@@ -104,8 +101,8 @@ public sealed class ProfilePageTests : BunitContext
         var sent = server.SentTo(IdentityRoutes.ChangePassword);
         Assert.Contains("\"currentPassword\":\"old horse\"", sent.Body, StringComparison.Ordinal);
         Assert.Contains("\"newPassword\":\"new horse battery\"", sent.Body, StringComparison.Ordinal);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-current-password").GetAttribute("value") ?? string.Empty);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-new-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-current-password");
+        AssertEmptyField(page, "#oe-identity-new-password");
     }
 
     [Fact]
@@ -126,7 +123,7 @@ public sealed class ProfilePageTests : BunitContext
 
         ChangePassword(page);
 
-        page.WaitForAssertion(() => Assert.Equal("Wrong password.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "Wrong password.");
         Assert.Empty(page.FindAll("[role=status]"));
     }
 

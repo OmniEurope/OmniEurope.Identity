@@ -1,8 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Refusals of the resource grant administration: wrong mode, malformed grant, unknown user.</summary>
@@ -12,8 +7,7 @@ public sealed class ResourceGrantValidationTests
     public async Task Every_grant_route_answers_feature_disabled_outside_the_resource_permissions_mode()
     {
         await using var host = await StartAsync(new HostSettings { Identity = options => options.AuthorizationMode = IdentityAuthorizationMode.Roles });
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var grant = new ResourcePermissionGrant(bob.UserId, "project", "p1", TestAppEndpoints.ProjectRead);
 
         var listed = await host.GetAsync($"{IdentityRoutes.ResourcePermissions}?userId={bob.UserId}", admin.AccessToken);
@@ -35,9 +29,8 @@ public sealed class ResourceGrantValidationTests
     [InlineData("""{"userId":"USER","resourceType":"project","resourceId":"LONGID","permission":"project.read"}""")]
     public async Task A_grant_without_a_valid_resource_is_refused_for_granting_and_revoking(string json)
     {
-        await using var host = await StartAsync(new HostSettings { Identity = options => options.AuthorizationMode = IdentityAuthorizationMode.ResourcePermissions });
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        await using var host = await StartResourcePermissionsAsync();
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var body = json.Replace("USER", bob.UserId.ToString(), StringComparison.Ordinal)
             .Replace("LONGTYPE", new string('t', 101), StringComparison.Ordinal)
             .Replace("LONGID", new string('i', 201), StringComparison.Ordinal);
@@ -53,9 +46,8 @@ public sealed class ResourceGrantValidationTests
     [Fact]
     public async Task A_grant_at_the_maximum_lengths_is_stored()
     {
-        await using var host = await StartAsync(new HostSettings { Identity = options => options.AuthorizationMode = IdentityAuthorizationMode.ResourcePermissions });
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        await using var host = await StartResourcePermissionsAsync();
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var grant = new ResourcePermissionGrant(bob.UserId, new string('t', 100), new string('i', 200), TestAppEndpoints.ProjectRead);
 
         var granted = await host.PostAsync(IdentityRoutes.ResourcePermissions, grant, admin.AccessToken);
@@ -67,7 +59,7 @@ public sealed class ResourceGrantValidationTests
     [Fact]
     public async Task A_grant_to_an_unknown_user_answers_not_found_and_stores_nothing()
     {
-        await using var host = await StartAsync(new HostSettings { Identity = options => options.AuthorizationMode = IdentityAuthorizationMode.ResourcePermissions });
+        await using var host = await StartResourcePermissionsAsync();
         var admin = await host.SignInAdministratorAsync();
         var unknown = Guid.NewGuid();
 
@@ -76,4 +68,7 @@ public sealed class ResourceGrantValidationTests
         await AssertProblemAsync(response, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
         Assert.Empty(await ReadAsync<List<ResourcePermissionGrant>>(await host.GetAsync($"{IdentityRoutes.ResourcePermissions}?userId={unknown}", admin.AccessToken)));
     }
+
+    private static Task<IdentityTestHost> StartResourcePermissionsAsync() =>
+        StartAsync(new HostSettings { Identity = options => options.AuthorizationMode = IdentityAuthorizationMode.ResourcePermissions });
 }

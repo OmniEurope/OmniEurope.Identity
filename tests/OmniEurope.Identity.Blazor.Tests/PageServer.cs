@@ -1,7 +1,4 @@
-using System.Net;
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -24,10 +21,16 @@ internal static class PageServer
                 ? FakeIdentityServer.Json(new AccessTokenResponse(token, DateTimeOffset.UtcNow.AddMinutes(15)))
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         });
+        Attach(context, server);
+        return server;
+    }
+
+    /// <summary>Wires the identity client of the context over the given fake server.</summary>
+    internal static void Attach(BunitContext context, FakeIdentityServer server)
+    {
         context.Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
         context.Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
         context.Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
-        return server;
     }
 
     internal static Task<HttpResponseMessage> Answer(HttpResponseMessage response) => Task.FromResult(response);

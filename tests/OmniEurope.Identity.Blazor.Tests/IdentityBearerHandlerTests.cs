@@ -1,7 +1,4 @@
-using System.Net;
 using System.Net.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -14,9 +11,9 @@ public sealed class IdentityBearerHandlerTests
     public async Task Adds_the_bearer_token_and_the_current_organization()
     {
         var organization = Guid.NewGuid();
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
+        harness.SignIn(OldToken);
         harness.Services.GetRequiredService<CurrentOrganization>().Select(organization);
 
         using var response = await App(harness).GetAsync("projects", TestContext.Current.CancellationToken);
@@ -32,7 +29,7 @@ public sealed class IdentityBearerHandlerTests
         var clock = ClientHarness.NewClock();
         var server = new FakeIdentityServer((request, _) => Task.FromResult(Answer(request)));
         using var harness = new ClientHarness(server, clock);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(OldToken);
 
         using var response = await App(harness).PostAsJsonAsync("projects", new { Name = "Alpha" }, TestContext.Current.CancellationToken);
 
@@ -60,21 +57,21 @@ public sealed class IdentityBearerHandlerTests
             ? FakeIdentityServer.Json(new AccessTokenResponse(NewToken, DateTimeOffset.MaxValue))
             : FakeIdentityServer.BearerChallenge()));
         using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(OldToken);
 
         using var response = await App(harness).GetAsync("projects", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(harness.Session.HasAccessToken);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_403_is_returned_as_is_without_renewal()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.Forbidden);
+        var server = harness.Server;
+        harness.SignIn(OldToken);
 
         using var response = await App(harness).GetAsync("projects", TestContext.Current.CancellationToken);
 

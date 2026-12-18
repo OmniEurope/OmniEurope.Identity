@@ -1,7 +1,4 @@
-using System.Net;
 using Bunit;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -55,16 +52,11 @@ public sealed class LoginPageFeatureTests : BunitContext
             _ => null,
         });
         var page = Render<Login>();
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
 
-        page.WaitForElement("#oe-identity-code").Change("000000");
-        page.Find("form").Submit();
+        SubmitCode(page, "000000");
 
-        page.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", page.Find("[role=alert]").TextContent));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-code").GetAttribute("value") ?? string.Empty);
-        Assert.Empty(page.FindAll("#oe-identity-password"));
+        AssertStaysOnCodeStep(page);
         Assert.Contains("\"code\":\"000000\"", server.SentTo(IdentityRoutes.LoginTwoFactor).Body, StringComparison.Ordinal);
     }
 
@@ -96,7 +88,7 @@ public sealed class LoginPageFeatureTests : BunitContext
 
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         code.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidTwoFactorCode));
-        page.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "Wrong or expired code.");
         BusyButton.AssertIdle(page.Find("button"));
     }
 

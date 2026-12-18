@@ -1,6 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Data;
-
 namespace OmniEurope.Identity.Tests.Infrastructure;
 
 /// <summary>An application context holding its own table and the identity tables.</summary>

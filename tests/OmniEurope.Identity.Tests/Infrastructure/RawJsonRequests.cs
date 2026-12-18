@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Text;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Tests.Infrastructure;
 

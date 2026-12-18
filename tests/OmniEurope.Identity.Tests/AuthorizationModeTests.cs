@@ -1,8 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class AuthorizationModeTests

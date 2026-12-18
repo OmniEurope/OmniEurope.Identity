@@ -1,8 +1,4 @@
-using System.Net;
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -40,9 +36,7 @@ public sealed class RegisterPageTests : BunitContext
     private static void Fill(IRenderedComponent<Register> page)
     {
         page.WaitForElement("#oe-identity-name").Change("Ada");
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse battery");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse battery");
     }
 
     private FakeIdentityServer Serve(HttpResponseMessage registered, IdentityFeatures? features = null)
@@ -53,9 +47,7 @@ public sealed class RegisterPageTests : BunitContext
             "/api/identity/register" => registered,
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         }));
-        Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
-        Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
+        PageServer.Attach(this, server);
         return server;
     }
 }

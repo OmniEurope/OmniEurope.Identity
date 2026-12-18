@@ -1,10 +1,4 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 

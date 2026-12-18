@@ -1,8 +1,5 @@
-using System.Net;
 using System.Net.Http.Headers;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -20,7 +17,7 @@ public sealed class IdentityBearerHandlerEdgeTests
             ? FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired)
             : FakeIdentityServer.BearerChallenge()));
         using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(OldToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, "projects");
 
         using var response = await App(harness).SendAsync(request, TestContext.Current.CancellationToken);
@@ -89,7 +86,7 @@ public sealed class IdentityBearerHandlerEdgeTests
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.BearerChallenge()));
         using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(OldToken);
 
         using var response = await App(harness).GetAsync(new Uri("https://evil.example.org/projects"), TestContext.Current.CancellationToken);
 
@@ -105,9 +102,9 @@ public sealed class IdentityBearerHandlerEdgeTests
     [InlineData("https://evil.example.org/api.example.test/projects")]
     public async Task An_address_that_only_looks_like_the_api_origin_gets_no_token(string address)
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
+        harness.SignIn(OldToken);
         harness.Services.GetRequiredService<CurrentOrganization>().Select(Guid.NewGuid());
 
         using var response = await App(harness).GetAsync(new Uri(address), TestContext.Current.CancellationToken);
@@ -120,9 +117,9 @@ public sealed class IdentityBearerHandlerEdgeTests
     [Fact]
     public async Task The_api_origin_is_matched_whatever_the_case_of_its_host()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
+        harness.SignIn(OldToken);
 
         using var response = await App(harness).GetAsync(new Uri("HTTPS://API.EXAMPLE.TEST/projects"), TestContext.Current.CancellationToken);
 
@@ -134,9 +131,9 @@ public sealed class IdentityBearerHandlerEdgeTests
     [InlineData("projects")]
     public async Task A_request_without_an_absolute_address_gets_no_token(string? address)
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(OldToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
+        harness.SignIn(OldToken);
         var organization = harness.Services.GetRequiredService<CurrentOrganization>();
         organization.Select(Guid.NewGuid());
         var recorder = new RecordingHandler();

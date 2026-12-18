@@ -1,7 +1,5 @@
-using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -10,10 +8,10 @@ public sealed class IdentityClientStateEdgeTests
     [Fact]
     public async Task A_session_token_that_is_not_a_json_web_token_is_refused_when_the_state_is_read()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
         using var scope = harness.Services.CreateScope();
-        harness.Session.SignedIn("opaque-token", harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn("opaque-token");
 
         var error = await Assert.ThrowsAsync<FormatException>(() =>
             scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync());
@@ -38,8 +36,8 @@ public sealed class IdentityClientStateEdgeTests
     [Fact]
     public void An_organization_selection_raises_changed_only_when_it_really_changes()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
         var organization = harness.Services.GetRequiredService<CurrentOrganization>();
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
@@ -59,9 +57,9 @@ public sealed class IdentityClientStateEdgeTests
     [Fact]
     public void A_disposed_organization_selection_survives_a_sign_out()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(TestTokens.For("u1", "Ada", "ada@example.test"), harness.Clock.GetUtcNow().AddMinutes(15));
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
+        harness.SignIn(TestTokens.For("u1", "Ada", "ada@example.test"));
         var organization = new CurrentOrganization(harness.Session);
         var selected = Guid.NewGuid();
         organization.Select(selected);

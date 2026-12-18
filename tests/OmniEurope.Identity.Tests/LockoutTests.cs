@@ -1,11 +1,4 @@
-using System.Net;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 

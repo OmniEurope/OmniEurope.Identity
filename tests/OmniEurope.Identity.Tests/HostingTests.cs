@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -7,16 +6,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Internal;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 
@@ -162,15 +154,7 @@ public sealed class HostingTests
     [Fact]
     public async Task Rate_limiting_answers_429_past_the_limit_per_endpoint()
     {
-        await using var host = await StartAsync(new HostSettings
-        {
-            Identity = options =>
-            {
-                options.RateLimiting.Enabled = true;
-                options.RateLimiting.PermitLimit = 2;
-                options.RateLimiting.Window = TimeSpan.FromMinutes(10);
-            },
-        });
+        await using var host = await StartRateLimitedAsync();
 
         var first = await host.LoginAsync("limited@example.test");
         var second = await host.LoginAsync("limited@example.test");
@@ -193,15 +177,7 @@ public sealed class HostingTests
     [InlineData(IdentityRoutes.ResendConfirmation)]
     public async Task Every_rate_limited_route_answers_429_past_the_limit_for_one_address_only(string route)
     {
-        await using var host = await StartAsync(new HostSettings
-        {
-            Identity = options =>
-            {
-                options.RateLimiting.Enabled = true;
-                options.RateLimiting.PermitLimit = 2;
-                options.RateLimiting.Window = TimeSpan.FromMinutes(10);
-            },
-        });
+        await using var host = await StartRateLimitedAsync();
         var body = RateLimitedBody(route);
 
         var first = await host.PostAsync(route, body);
@@ -214,6 +190,17 @@ public sealed class HostingTests
         await AssertProblemAsync(third, HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests);
         Assert.NotEqual(StatusCodes.Status429TooManyRequests, otherAddress);
     }
+
+    private static Task<IdentityTestHost> StartRateLimitedAsync() =>
+        StartAsync(new HostSettings
+        {
+            Identity = options =>
+            {
+                options.RateLimiting.Enabled = true;
+                options.RateLimiting.PermitLimit = 2;
+                options.RateLimiting.Window = TimeSpan.FromMinutes(10);
+            },
+        });
 
     private static object RateLimitedBody(string route) => route switch
     {
@@ -260,7 +247,7 @@ public sealed class HostingTests
         var sessions = await host.WithDbAsync(db => db.Set<OmniSession>().ToListAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, deleted);
         Assert.Equal(active.UserId, Assert.Single(sessions).UserId);
-        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: active.Cookie, guard: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RefreshAsync(active.Cookie)).StatusCode);
     }
 
     [Fact]

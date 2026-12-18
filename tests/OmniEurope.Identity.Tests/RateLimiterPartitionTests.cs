@@ -1,6 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Internal;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class RateLimiterPartitionTests

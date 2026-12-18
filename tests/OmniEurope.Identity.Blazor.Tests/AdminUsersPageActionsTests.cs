@@ -1,25 +1,15 @@
-using System.Net;
-using AngleSharp.Dom;
 using Bunit;
+using AngleSharp.Dom;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
 public sealed class AdminUsersPageActionsTests : BunitContext
 {
-    private static readonly DateTimeOffset Created = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-
     private static readonly UserSummary Ada = new(
         Guid.NewGuid(), "ada@example.test", "Ada", EmailConfirmed: true, IsDisabled: true, IsAdministrator: true, TwoFactorEnabled: false, Created,
         new DateTimeOffset(2026, 3, 4, 10, 30, 0, TimeSpan.FromHours(2)));
-
-    private static readonly UserSummary Bob =
-        new(Guid.NewGuid(), "bob@example.test", "Bob", EmailConfirmed: true, IsDisabled: false, IsAdministrator: false, TwoFactorEnabled: false, Created, null);
-
-    private static readonly RoleSummary Reader = new(Guid.NewGuid(), "Reader", ["notes.read"]);
     private static readonly RoleSummary Editor = new(Guid.NewGuid(), "Editor", ["notes.read", "notes.write"]);
 
     [Fact]
@@ -86,7 +76,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
         await Button(Row(page, "Ada"), "Remove administrator").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("A field is missing or malformed.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "A field is missing or malformed.");
         Assert.Empty(page.FindAll("[role=status]"));
         Assert.Single(server.Queries, query => query.StartsWith($"GET {IdentityRoutes.Users}?", StringComparison.Ordinal));
     }
@@ -99,7 +89,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
         await Button(Row(page, "Ada"), "Send a reset link").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("Too many requests. Wait a moment and try again.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "Too many requests. Wait a moment and try again.");
         Assert.Empty(page.FindAll("[role=status]"));
         Assert.Single(server.On(HttpMethod.Post, UserRoute(IdentityRoutes.UserPasswordReset, Ada)));
     }
@@ -113,7 +103,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
         await Button(Row(page, "Bob"), "Disable").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Equal(["Ada", "Bob"], page.FindAll("tbody tr").Select(row => row.Children[0].TextContent));
         Assert.Equal("Account disabled; its sessions are closed.", page.Find("[role=status]").TextContent);
     }
@@ -227,7 +217,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         Serve(roles: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
         var page = Opened();
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         await Button(Row(page, "Ada"), "Roles").ClickAsync(new MouseEventArgs());
 
         Assert.Empty(page.FindAll("#oe-identity-user-roles"));
@@ -241,7 +231,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
             roles: () => FakeIdentityServer.Problem(HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
         var page = Render<AdminUsers>();
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Empty(page.FindAll("table"));
         Assert.Empty(page.FindAll("nav"));
     }
@@ -252,12 +242,6 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         return page;
     }
-
-    private static IElement Row(IRenderedComponent<AdminUsers> page, string name) =>
-        page.FindAll("tbody tr").Single(row => row.Children[0].TextContent == name);
-
-    private static IElement Button(IElement scope, string text) =>
-        scope.QuerySelectorAll("button").Single(button => button.TextContent == text);
 
     private static IElement Pager(IRenderedComponent<AdminUsers> page, string text) => Button(page.Find("nav"), text);
 

@@ -1,7 +1,4 @@
-using System.Net;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -31,7 +28,7 @@ public sealed class IdentityApiClientTests
             Assert.Equal("true", state.User.FindFirst(IdentityClaimTypes.Administrator)?.Value);
             Assert.True(state.User.IsInRole("writer"));
             Assert.Equal(1, server.CountFor("/login"));
-            Assert.Equal(0, server.CountFor("/session/refresh"));
+            server.AssertRefreshes(0);
         }
     }
 
@@ -40,7 +37,7 @@ public sealed class IdentityApiClientTests
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Json(new LoginResult(null, null, true, "step"))));
         using var harness = new ClientHarness(server);
-        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        var api = harness.NewApiClient();
 
         var result = await api.LoginAsync(new LoginRequest("ada@example.test", "correct horse"), TestContext.Current.CancellationToken);
 
@@ -54,7 +51,7 @@ public sealed class IdentityApiClientTests
     {
         var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials)));
         using var harness = new ClientHarness(server);
-        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        var api = harness.NewApiClient();
 
         var result = await api.LoginAsync(new LoginRequest("ada@example.test", "wrong"), TestContext.Current.CancellationToken);
 
@@ -67,9 +64,9 @@ public sealed class IdentityApiClientTests
     [Fact]
     public async Task An_error_without_problem_body_gives_the_status_code()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)));
-        using var harness = new ClientHarness(server);
-        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        using var harness = ClientHarness.Replying(HttpStatusCode.TooManyRequests);
+        var server = harness.Server;
+        var api = harness.NewApiClient();
 
         var result = await api.ForgotPasswordAsync(new ForgotPasswordRequest("ada@example.test"), TestContext.Current.CancellationToken);
 
@@ -79,10 +76,10 @@ public sealed class IdentityApiClientTests
     [Fact]
     public async Task Logout_calls_the_session_route_with_the_guard_and_forgets_the_token_even_when_the_server_fails()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
-        using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(Token, harness.Clock.GetUtcNow().AddMinutes(15));
-        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        using var harness = ClientHarness.Replying(HttpStatusCode.InternalServerError);
+        var server = harness.Server;
+        harness.SignIn(Token);
+        var api = harness.NewApiClient();
 
         var result = await api.LogoutAsync(TestContext.Current.CancellationToken);
 

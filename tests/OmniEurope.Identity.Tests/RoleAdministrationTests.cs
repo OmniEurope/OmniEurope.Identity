@@ -1,8 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Refusals of the role and role assignment administration, and the stored state they leave untouched.</summary>
@@ -87,8 +82,7 @@ public sealed class RoleAdministrationTests
     public async Task Assigning_to_an_unknown_user_or_an_unknown_role_answers_not_found_and_grants_nothing()
     {
         await using var host = await StartAsync(RolesMode());
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
 
         var unknownUser = await host.PostAsync(IdentityRoutes.RoleAssignments, new AssignRoleRequest(Guid.NewGuid(), reader.Id, null), admin.AccessToken);
@@ -103,8 +97,7 @@ public sealed class RoleAdministrationTests
     public async Task An_assignment_in_an_organization_is_refused_while_organizations_are_off()
     {
         await using var host = await StartAsync(RolesMode());
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
 
         var response = await host.PostAsync(IdentityRoutes.RoleAssignments, new AssignRoleRequest(bob.UserId, reader.Id, Guid.NewGuid()), admin.AccessToken);
@@ -124,10 +117,7 @@ public sealed class RoleAdministrationTests
                 options.AuthorizationMode = IdentityAuthorizationMode.Roles;
             },
         });
-        var admin = await host.SignInAdministratorAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
 
         var outsider = await host.PostAsync(IdentityRoutes.RoleAssignments, new AssignRoleRequest(bob.UserId, reader.Id, organization.Id), admin.AccessToken);

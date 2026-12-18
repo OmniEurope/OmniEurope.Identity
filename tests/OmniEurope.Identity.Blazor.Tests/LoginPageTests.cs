@@ -1,9 +1,5 @@
-using System.Net;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -20,11 +16,8 @@ public sealed class LoginPageTests : BunitContext
         navigation.NavigateTo("/account/login?returnUrl=%2Fprojects%2F7");
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
-        page.WaitForElement("#oe-identity-code").Change("123456");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
+        SubmitCode(page, "123456");
 
         page.WaitForAssertion(() => Assert.EndsWith("/projects/7", navigation.Uri, StringComparison.Ordinal));
         Assert.True(Services.GetRequiredService<IdentitySession>().HasAccessToken);
@@ -41,9 +34,7 @@ public sealed class LoginPageTests : BunitContext
         navigation.NavigateTo("/account/login?returnUrl=%2F%2Fevil.example%2F");
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
 
         page.WaitForAssertion(() => Assert.Equal(navigation.BaseUri, navigation.Uri));
     }
@@ -54,12 +45,10 @@ public sealed class LoginPageTests : BunitContext
         Serve(twoFactor: false, refuse: true);
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("wrong");
-        page.Find("form").Submit();
+        SubmitPassword(page, "wrong");
 
-        page.WaitForAssertion(() => Assert.Equal("Wrong e-mail address or password.", page.Find("[role=alert]").TextContent));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertAlert(page, "Wrong e-mail address or password.");
+        AssertEmptyField(page, "#oe-identity-password");
         Assert.False(Services.GetRequiredService<IdentitySession>().HasAccessToken);
     }
 
@@ -82,16 +71,13 @@ public sealed class LoginPageTests : BunitContext
         Serve(twoFactor: true, twoFactorError: code);
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
-        page.WaitForElement("#oe-identity-code").Change("123456");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
+        SubmitCode(page, "123456");
 
-        page.WaitForAssertion(() => Assert.Equal(message, page.Find("[role=alert]").TextContent));
+        AssertAlert(page, message);
         Assert.Empty(page.FindAll("#oe-identity-code"));
         Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-password");
         Assert.False(Services.GetRequiredService<IdentitySession>().HasAccessToken);
     }
 
@@ -101,15 +87,10 @@ public sealed class LoginPageTests : BunitContext
         Serve(twoFactor: true, twoFactorError: IdentityErrorCodes.InvalidTwoFactorCode);
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
-        page.WaitForElement("#oe-identity-code").Change("000000");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
+        SubmitCode(page, "000000");
 
-        page.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", page.Find("[role=alert]").TextContent));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-code").GetAttribute("value") ?? string.Empty);
-        Assert.Empty(page.FindAll("#oe-identity-password"));
+        AssertStaysOnCodeStep(page);
     }
 
     [Fact]
@@ -118,17 +99,14 @@ public sealed class LoginPageTests : BunitContext
         var server = Serve(twoFactor: true, twoFactorError: IdentityErrorCodes.InvalidTwoFactorCode);
         var page = Render<Login>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
-        page.Find("form").Submit();
-        page.WaitForElement("#oe-identity-code").Change("000000");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse");
+        SubmitCode(page, "000000");
         page.WaitForElement("[role=alert]");
         page.Find("button.oe-identity-login-back").Click();
 
         page.WaitForElement("#oe-identity-email");
-        Assert.Equal(string.Empty, page.Find("#oe-identity-email").GetAttribute("value") ?? string.Empty);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-email");
+        AssertEmptyField(page, "#oe-identity-password");
         Assert.Empty(page.FindAll("#oe-identity-code"));
         Assert.Empty(page.FindAll("[role=alert]"));
         Assert.Equal(1, server.CountFor("/login/two-factor"));
@@ -137,9 +115,7 @@ public sealed class LoginPageTests : BunitContext
     private FakeIdentityServer Serve(bool twoFactor, bool refuse = false, IdentityFeatures? features = null, string? twoFactorError = null)
     {
         var server = new FakeIdentityServer((request, _) => Task.FromResult(Answer(request.RequestUri!.AbsolutePath)));
-        Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
-        Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
+        PageServer.Attach(this, server);
         return server;
 
         HttpResponseMessage Answer(string path) => path switch

@@ -1,7 +1,4 @@
-using System.Net;
 using Bunit;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -77,10 +74,10 @@ public sealed class RegisterPageFeatureTests : BunitContext
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         registered.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.WeakPassword));
 
-        page.WaitForAssertion(() => Assert.Equal("This password is too weak.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This password is too weak.");
         Assert.NotNull(page.Find("form"));
         BusyButton.AssertIdle(page.Find("button"));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-password");
         Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
         Assert.Empty(page.FindAll("[role=status]"));
     }
@@ -88,9 +85,7 @@ public sealed class RegisterPageFeatureTests : BunitContext
     private static void Fill(IRenderedComponent<Register> page)
     {
         page.WaitForElement("#oe-identity-name").Change("Ada");
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse battery");
-        page.Find("form").Submit();
+        SubmitPassword(page, "correct horse battery");
     }
 
     // Null features: the features route is not served (404), as when the call fails.

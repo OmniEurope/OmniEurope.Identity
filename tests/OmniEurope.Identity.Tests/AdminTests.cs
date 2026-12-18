@@ -1,10 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class AdminTests
@@ -141,8 +134,8 @@ public sealed class AdminTests
     {
         await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.BootstrapAdministrators.Add("Boss@Example.test") });
 
-        var boss = await ConfirmedSignInAsync(host, "boss@example.test");
-        var other = await ConfirmedSignInAsync(host, "staff@example.test");
+        var boss = await host.ConfirmedSignInAsync("boss@example.test");
+        var other = await host.ConfirmedSignInAsync("staff@example.test");
 
         Assert.True((await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, boss.AccessToken))).IsAdministrator);
         Assert.False((await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, other.AccessToken))).IsAdministrator);
@@ -179,8 +172,8 @@ public sealed class AdminTests
                 o.BootstrapAdministrators.Add("second@example.test");
             },
         });
-        var first = await ConfirmedSignInAsync(host, "first@example.test");
-        var second = await ConfirmedSignInAsync(host, "second@example.test");
+        var first = await host.ConfirmedSignInAsync("first@example.test");
+        var second = await host.ConfirmedSignInAsync("second@example.test");
 
         var removed = await host.SendAsync(HttpMethod.Delete, Route(IdentityRoutes.UserAdministrator, second.UserId), null, first.AccessToken);
         var again = await host.SignInAsync("second@example.test", register: false);
@@ -265,14 +258,6 @@ public sealed class AdminTests
 
         Assert.True(stored.IsAdministrator);
         Assert.NotNull(stored.BootstrapAppliedAt);
-    }
-
-    private static async Task<TestSession> ConfirmedSignInAsync(IdentityTestHost host, string email)
-    {
-        await host.RegisterAsync(email);
-        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token, Password));
-        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
-        return await host.SignInAsync(email, register: false);
     }
 
     private static async Task SeedUserAsync(TestDbContext db, string email, bool emailConfirmed, DateTime? bootstrapAppliedAt = null)

@@ -1,16 +1,12 @@
-using System.Net;
-using AngleSharp.Dom;
 using Bunit;
+using AngleSharp.Dom;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
 public sealed class AdminRolesPageTests : BunitContext
 {
-    private static readonly RoleSummary Reader = new(Guid.NewGuid(), "Reader", ["notes.read"]);
     private static readonly RoleSummary Editor = new(Guid.NewGuid(), "Editor", ["notes.read", "notes.write"]);
 
     private readonly List<RoleSummary> _roles = [Reader, Editor];
@@ -35,8 +31,7 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task Creating_a_role_sends_the_checked_permissions_in_order_then_resets_the_form_and_reloads()
     {
         var server = Serve();
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
         await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
         await Check(page, "notes.write", true);
@@ -59,8 +54,7 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task A_permission_unchecked_before_saving_is_not_sent()
     {
         var server = Serve();
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
         await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Nobody" });
         await Check(page, "notes.write", true);
@@ -77,10 +71,9 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task Editing_a_role_fills_the_form_and_saving_puts_it_to_its_own_route()
     {
         var server = Serve();
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await RowButton(page, "Editor", "Edit").ClickAsync(new MouseEventArgs());
+        await ClickRowButtonAsync(page, "Editor", "Edit");
 
         Assert.Equal("Edit Editor", page.Find("#oe-identity-role-form").TextContent);
         Assert.Equal("Editor", page.Find("#oe-identity-role-name").GetAttribute("value"));
@@ -103,9 +96,8 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task Cancelling_an_edit_empties_the_form_and_goes_back_to_a_new_role()
     {
         Serve();
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        await RowButton(page, "Reader", "Edit").ClickAsync(new MouseEventArgs());
+        var page = RenderLoaded();
+        await ClickRowButtonAsync(page, "Reader", "Edit");
 
         await page.FindAll("button").Single(button => button.TextContent == "Cancel").ClickAsync(new MouseEventArgs());
 
@@ -119,13 +111,12 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task A_refused_save_shows_the_reason_and_keeps_the_role_being_edited()
     {
         var server = Serve(save: () => FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        await RowButton(page, "Reader", "Edit").ClickAsync(new MouseEventArgs());
+        var page = RenderLoaded();
+        await ClickRowButtonAsync(page, "Reader", "Edit");
 
         await page.Find("form").SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("A field is missing or malformed.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "A field is missing or malformed.");
         Assert.Equal("Edit Reader", page.Find("#oe-identity-role-form").TextContent);
         Assert.Equal("Reader", page.Find("#oe-identity-role-name").GetAttribute("value"));
         Assert.Equal(1, server.Count($"GET {IdentityRoutes.Roles}"));
@@ -137,8 +128,7 @@ public sealed class AdminRolesPageTests : BunitContext
     {
         var answer = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         Serve(pendingSave: answer.Task);
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
         await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
 
         var pending = page.Find("form").SubmitAsync(new EventArgs());
@@ -157,10 +147,9 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task Deleting_a_role_calls_its_route_and_reloads_the_list()
     {
         var server = Serve();
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await RowButton(page, "Reader", "Delete").ClickAsync(new MouseEventArgs());
+        await ClickRowButtonAsync(page, "Reader", "Delete");
 
         page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")));
         Assert.Single(server.On(HttpMethod.Delete, Route(Reader)));
@@ -172,12 +161,11 @@ public sealed class AdminRolesPageTests : BunitContext
     public async Task A_refused_delete_shows_the_reason_and_does_not_reload()
     {
         var server = Serve(delete: () => FakeIdentityServer.Problem(HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await RowButton(page, "Reader", "Delete").ClickAsync(new MouseEventArgs());
+        await ClickRowButtonAsync(page, "Reader", "Delete");
 
-        page.WaitForAssertion(() => Assert.Equal("This item does not exist or is not visible to you.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This item does not exist or is not visible to you.");
         Assert.Equal(2, page.FindAll("tbody tr").Count);
         Assert.Equal(1, server.Count($"GET {IdentityRoutes.Roles}"));
     }
@@ -187,12 +175,11 @@ public sealed class AdminRolesPageTests : BunitContext
     {
         var lists = 0;
         Serve(list: () => ++lists == 1 ? null : FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
-        var page = Render<AdminRoles>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await RowButton(page, "Reader", "Delete").ClickAsync(new MouseEventArgs());
+        await ClickRowButtonAsync(page, "Reader", "Delete");
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Equal(2, page.FindAll("tbody tr").Count);
     }
 
@@ -204,7 +191,7 @@ public sealed class AdminRolesPageTests : BunitContext
             permissions: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
         var page = Render<AdminRoles>();
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Empty(page.FindAll("table"));
         Assert.Empty(page.FindAll("fieldset"));
         Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent);
@@ -216,6 +203,16 @@ public sealed class AdminRolesPageTests : BunitContext
     // What the browser sends for a checkbox: the checked state as a boolean.
     private static Task Check(IRenderedComponent<AdminRoles> page, string permission, bool value) =>
         Box(page, permission).ChangeAsync(new ChangeEventArgs { Value = value });
+
+    private IRenderedComponent<AdminRoles> RenderLoaded()
+    {
+        var page = Render<AdminRoles>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        return page;
+    }
+
+    private static Task ClickRowButtonAsync(IRenderedComponent<AdminRoles> page, string role, string action) =>
+        RowButton(page, role, action).ClickAsync(new MouseEventArgs());
 
     private static IElement RowButton(IRenderedComponent<AdminRoles> page, string role, string action) =>
         page.FindAll("tbody tr").Single(row => row.Children[0].TextContent == role)

@@ -1,13 +1,5 @@
-using System.Net;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Internal;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 
@@ -59,7 +51,7 @@ public sealed class TwoFactorEdgeTests
         await AssertProblemAsync(again, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
         await AssertProblemAsync(reenable, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
         Assert.Equal(secretBefore, (await UserAsync(host)).TwoFactorSecret);
-        Assert.Equal(RecoveryCodes.Count, await host.WithDbAsync(db => db.Set<OmniRecoveryCode>().CountAsync(code => code.UsedAt == null, TestContext.Current.CancellationToken)));
+        Assert.Equal(RecoveryCodes.Count, await UnusedRecoveryCodesAsync(host));
         Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(await ChallengeAsync(host, session.Email), codes[0]))).StatusCode);
     }
 
@@ -108,7 +100,7 @@ public sealed class TwoFactorEdgeTests
         await AssertProblemAsync(response, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidTwoFactorCode);
         Assert.Null(CookieOf(response));
         Assert.Equal(1, (await UserAsync(host)).FailedLoginCount);
-        Assert.Equal(RecoveryCodes.Count, await host.WithDbAsync(db => db.Set<OmniRecoveryCode>().CountAsync(code => code.UsedAt == null, TestContext.Current.CancellationToken)));
+        Assert.Equal(RecoveryCodes.Count, await UnusedRecoveryCodesAsync(host));
     }
 
     [Fact]
@@ -131,7 +123,7 @@ public sealed class TwoFactorEdgeTests
         Assert.Contains("recovery code key", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(logs.Entries, entry => codes.Any(code => entry.Message.Contains(code, StringComparison.Ordinal))
             || entry.Message.Contains(foreign, StringComparison.Ordinal));
-        Assert.Equal(RecoveryCodes.Count, await host.WithDbAsync(db => db.Set<OmniRecoveryCode>().CountAsync(code => code.UsedAt == null, TestContext.Current.CancellationToken)));
+        Assert.Equal(RecoveryCodes.Count, await UnusedRecoveryCodesAsync(host));
     }
 
     [Fact]
@@ -157,25 +149,9 @@ public sealed class TwoFactorEdgeTests
         Assert.Equal(0, await host.WithDbAsync(db => db.Set<OmniSession>().CountAsync(row => row.UserId == session.UserId && row.RevokedAt == null, TestContext.Current.CancellationToken)));
     }
 
-    private static async Task<(TestSession Session, TwoFactorSetupResponse Setup, IReadOnlyList<string> Codes)> EnableAsync(IdentityTestHost host, string email)
-    {
-        var session = await host.SignInAsync(email);
-        var setup = await ReadAsync<TwoFactorSetupResponse>(await host.PostAsync(IdentityRoutes.TwoFactorSetup, null, session.AccessToken));
-        var codes = await ReadAsync<RecoveryCodesResponse>(
-            await host.PostAsync(IdentityRoutes.TwoFactorEnable, new TwoFactorEnableRequest(CodeNow(host, setup), Password), session.AccessToken));
-        return (session, setup, codes.Codes);
-    }
-
-    private static async Task<string> ChallengeAsync(IdentityTestHost host, string email)
-    {
-        var challenge = await ReadAsync<LoginResult>(await host.LoginAsync(email));
-        Assert.True(challenge.RequiresTwoFactor);
-        return challenge.TwoFactorToken!;
-    }
+    private static Task<int> UnusedRecoveryCodesAsync(IdentityTestHost host) =>
+        host.WithDbAsync(db => db.Set<OmniRecoveryCode>().CountAsync(code => code.UsedAt == null, TestContext.Current.CancellationToken));
 
     private static Task<OmniUser> UserAsync(IdentityTestHost host) =>
         host.WithDbAsync(db => db.Set<OmniUser>().AsNoTracking().SingleAsync(user => !user.IsAdministrator, TestContext.Current.CancellationToken));
-
-    private static string CodeNow(IdentityTestHost host, TwoFactorSetupResponse setup) =>
-        TotpAlgorithm.Compute(Base32.Decode(setup.SharedKey), TotpAlgorithm.StepAt(host.Time.GetUtcNow()));
 }

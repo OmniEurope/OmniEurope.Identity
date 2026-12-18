@@ -1,11 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Internal;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Sign-in edges: empty bodies, an account changed between the two steps, and locks or second steps that interleave.</summary>
@@ -127,25 +119,6 @@ public sealed class LoginStepEdgeTests
         host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == userId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.LockoutEndsAt, until), TestContext.Current.CancellationToken));
 
-    private static async Task<(TestSession Session, TwoFactorSetupResponse Setup, IReadOnlyList<string> Codes)> EnableAsync(IdentityTestHost host, string email)
-    {
-        var session = await host.SignInAsync(email);
-        var setup = await ReadAsync<TwoFactorSetupResponse>(await host.PostAsync(IdentityRoutes.TwoFactorSetup, null, session.AccessToken));
-        var codes = await ReadAsync<RecoveryCodesResponse>(
-            await host.PostAsync(IdentityRoutes.TwoFactorEnable, new TwoFactorEnableRequest(CodeNow(host, setup), Password), session.AccessToken));
-        return (session, setup, codes.Codes);
-    }
-
-    private static async Task<string> ChallengeAsync(IdentityTestHost host, string email)
-    {
-        var challenge = await ReadAsync<LoginResult>(await host.LoginAsync(email));
-        Assert.True(challenge.RequiresTwoFactor);
-        return challenge.TwoFactorToken!;
-    }
-
     private static Task<OmniUser> UserAsync(IdentityTestHost host, Guid userId) =>
         host.WithDbAsync(db => db.Set<OmniUser>().AsNoTracking().SingleAsync(user => user.Id == userId, TestContext.Current.CancellationToken));
-
-    private static string CodeNow(IdentityTestHost host, TwoFactorSetupResponse setup) =>
-        TotpAlgorithm.Compute(Base32.Decode(setup.SharedKey), TotpAlgorithm.StepAt(host.Time.GetUtcNow()));
 }

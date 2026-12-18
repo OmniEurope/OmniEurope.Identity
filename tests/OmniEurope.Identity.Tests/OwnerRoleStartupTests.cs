@@ -1,10 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
 
 namespace OmniEurope.Identity.Tests;
 

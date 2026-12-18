@@ -1,10 +1,6 @@
-using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 
@@ -29,7 +25,7 @@ public sealed class CacheControlTests
         await using var host = await StartAsync();
         var session = await host.SignInAsync("profile@example.test");
 
-        var refresh = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var refresh = await host.RefreshAsync(session.Cookie);
         var me = await host.GetAsync(IdentityRoutes.Me, session.AccessToken);
 
         Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);

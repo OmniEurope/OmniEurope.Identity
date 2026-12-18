@@ -1,10 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class SessionTests
@@ -42,7 +35,7 @@ public sealed class SessionTests
         await using var host = await StartAsync();
         var session = await host.SignInAsync("rotate@example.test");
 
-        var response = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var response = await host.RefreshAsync(session.Cookie);
         var refreshed = await ReadAsync<AccessTokenResponse>(response);
         var newCookie = CookieOf(response)!;
 
@@ -56,18 +49,18 @@ public sealed class SessionTests
     {
         await using var host = await StartAsync();
         var session = await host.SignInAsync("reuse@example.test");
-        var rotated = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var rotated = await host.RefreshAsync(session.Cookie);
         var current = CookieOf(rotated)!.Value;
         var currentAccess = (await ReadAsync<AccessTokenResponse>(rotated)).AccessToken;
         host.Time.Advance(TimeSpan.FromSeconds(21));
 
-        var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
-        var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: current, guard: true);
+        var replay = await host.RefreshAsync(session.Cookie);
+        var afterReplay = await host.RefreshAsync(current);
 
         await AssertProblemAsync(replay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetAsync(IdentityRoutes.Me, currentAccess)).StatusCode);
-        Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.NotNull(await host.SessionRevokedAtAsync());
     }
 
     [Fact]
@@ -76,16 +69,16 @@ public sealed class SessionTests
         await using var host = await StartAsync();
         var session = await host.SignInAsync("lost@example.test");
         // The answer of this exchange never reaches the browser, which keeps the old cookie and retries with it.
-        var lost = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var lost = await host.RefreshAsync(session.Cookie);
         Assert.Equal(HttpStatusCode.OK, lost.StatusCode);
         host.Time.Advance(TimeSpan.FromSeconds(5));
 
-        var retry = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var retry = await host.RefreshAsync(session.Cookie);
         var retryAccess = await ReadAsync<AccessTokenResponse>(retry);
         var replacement = CookieOf(retry);
         var live = await LiveRefreshTokenHashesAsync(host);
         host.Time.Advance(TimeSpan.FromMinutes(10));
-        var next = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: replacement?.Value, guard: true);
+        var next = await host.RefreshAsync(replacement?.Value);
 
         Assert.NotNull(replacement);
         Assert.NotEqual(session.Cookie, replacement.Value);
@@ -94,7 +87,7 @@ public sealed class SessionTests
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, retryAccess.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, next.StatusCode);
         Assert.NotNull(CookieOf(next));
-        Assert.Null(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.Null(await host.SessionRevokedAtAsync());
     }
 
     [Fact]
@@ -102,15 +95,15 @@ public sealed class SessionTests
     {
         await using var host = await StartAsync();
         var session = await host.SignInAsync("replaced@example.test");
-        var replaced = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
+        var replaced = CookieOf(await host.RefreshAsync(session.Cookie))!.Value;
         host.Time.Advance(TimeSpan.FromSeconds(5));
-        var retry = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var retry = await host.RefreshAsync(session.Cookie);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
 
-        var withdrawn = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: replaced, guard: true);
+        var withdrawn = await host.RefreshAsync(replaced);
 
         await AssertProblemAsync(withdrawn, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
-        Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.NotNull(await host.SessionRevokedAtAsync());
     }
 
     [Fact]
@@ -118,11 +111,11 @@ public sealed class SessionTests
     {
         await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true });
         var session = await host.SignInAsync("parallel-retries@example.test");
-        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RefreshAsync(session.Cookie)).StatusCode);
         host.Time.Advance(TimeSpan.FromSeconds(5));
 
         var retries = await Task.WhenAll(Enumerable.Range(0, 8)
-            .Select(_ => Task.Run(() => host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))));
+            .Select(_ => Task.Run(() => host.RefreshAsync(session.Cookie))));
         var cookies = retries.Select(CookieOf).OfType<SetCookie>().Select(cookie => cookie.Value).ToList();
         var live = await LiveRefreshTokenHashesAsync(host);
 
@@ -130,9 +123,9 @@ public sealed class SessionTests
         Assert.NotEmpty(cookies);
         var single = Assert.Single(live);
         Assert.Contains(single, cookies.Select(Internal.SecureTokens.Hash));
-        Assert.Null(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.Null(await host.SessionRevokedAtAsync());
         var holder = cookies.Single(cookie => Internal.SecureTokens.Hash(cookie) == single);
-        Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: holder, guard: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.RefreshAsync(holder)).StatusCode);
     }
 
     [Fact]
@@ -140,15 +133,15 @@ public sealed class SessionTests
     {
         await using var host = await StartAsync();
         var session = await host.SignInAsync("copied@example.test");
-        var first = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
-        var second = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: first, guard: true))!.Value;
+        var first = CookieOf(await host.RefreshAsync(session.Cookie))!.Value;
+        var second = CookieOf(await host.RefreshAsync(first))!.Value;
 
-        var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
-        var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: second, guard: true);
+        var replay = await host.RefreshAsync(session.Cookie);
+        var afterReplay = await host.RefreshAsync(second);
 
         await AssertProblemAsync(replay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
-        Assert.NotNull(await host.WithDbAsync(db => db.Set<OmniSession>().Select(s => s.RevokedAt).SingleAsync(TestContext.Current.CancellationToken)));
+        Assert.NotNull(await host.SessionRevokedAtAsync());
     }
 
     [Fact]
@@ -156,10 +149,10 @@ public sealed class SessionTests
     {
         await using var host = await StartAsync(new HostSettings { Identity = options => options.Sessions.ReuseGrace = TimeSpan.Zero });
         var session = await host.SignInAsync("strict@example.test");
-        var successor = CookieOf(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true))!.Value;
+        var successor = CookieOf(await host.RefreshAsync(session.Cookie))!.Value;
 
-        var replay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
-        var afterReplay = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: successor, guard: true);
+        var replay = await host.RefreshAsync(session.Cookie);
+        var afterReplay = await host.RefreshAsync(successor);
 
         await AssertProblemAsync(replay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         await AssertProblemAsync(afterReplay, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
@@ -172,7 +165,7 @@ public sealed class SessionTests
         var session = await host.SignInAsync("guard@example.test");
 
         var unguarded = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie);
-        var guarded = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var guarded = await host.RefreshAsync(session.Cookie);
 
         await AssertProblemAsync(unguarded, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
         Assert.Equal(HttpStatusCode.OK, guarded.StatusCode);
@@ -208,7 +201,7 @@ public sealed class SessionTests
         var session = await host.SignInAsync("logout@example.test");
 
         var logout = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Logout, cookie: session.Cookie, guard: true);
-        var refresh = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true);
+        var refresh = await host.RefreshAsync(session.Cookie);
         var me = await host.GetAsync(IdentityRoutes.Me, session.AccessToken);
 
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
@@ -237,7 +230,7 @@ public sealed class SessionTests
 
         host.Time.Advance(TimeSpan.FromMinutes(16));
         var expired = await host.GetAsync(IdentityRoutes.Me, session.AccessToken);
-        var refreshed = await ReadAsync<AccessTokenResponse>(await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true));
+        var refreshed = await ReadAsync<AccessTokenResponse>(await host.RefreshAsync(session.Cookie));
 
         await AssertProblemAsync(expired, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, refreshed.AccessToken)).StatusCode);
@@ -273,13 +266,13 @@ public sealed class SessionTests
         for (var hour = 0; hour < 2; hour++)
         {
             host.Time.Advance(TimeSpan.FromMinutes(50));
-            var response = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: cookie, guard: true);
+            var response = await host.RefreshAsync(cookie);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             cookie = CookieOf(response)!.Value;
         }
 
         host.Time.Advance(TimeSpan.FromMinutes(25));
-        var late = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: cookie, guard: true);
+        var late = await host.RefreshAsync(cookie);
 
         await AssertProblemAsync(late, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
     }
@@ -293,7 +286,7 @@ public sealed class SessionTests
 
         var disable = await host.PostAsync(IdentityRoutes.UserDisable.Replace("{userId}", user.UserId.ToString(), StringComparison.Ordinal), null, admin.AccessToken);
         var me = await host.GetAsync(IdentityRoutes.Me, user.AccessToken);
-        var refresh = await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: user.Cookie, guard: true);
+        var refresh = await host.RefreshAsync(user.Cookie);
         var login = await host.LoginAsync("disabled@example.test");
 
         Assert.True((await ReadAsync<UserSummary>(disable)).IsDisabled);

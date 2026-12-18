@@ -1,8 +1,7 @@
-using System.Security.Claims;
 using Bunit;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.DependencyInjection;
 using OmniEurope.Identity.Blazor.Components;
 
 namespace OmniEurope.Identity.Blazor.Tests;

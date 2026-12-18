@@ -1,7 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Contracts;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests.Infrastructure;
 
 /// <summary>What an administrator does through the API in the authorization tests.</summary>

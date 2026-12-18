@@ -1,9 +1,6 @@
-using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -27,9 +24,9 @@ public sealed class IdentitySessionEdgeTests
         Assert.Empty(server.Requests);
         context.RunPending();
 
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
         Assert.Equal(SecondToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
@@ -42,11 +39,11 @@ public sealed class IdentitySessionEdgeTests
 
         context.Capture(() => harness.Session.SignedIn(FirstToken, clock.GetUtcNow().AddSeconds(-1)));
         context.RunPending();
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
 
         // A retry would be due 10 seconds later; the expired token is not worth one.
         AdvanceAndRun(harness, context, TimeSpan.FromSeconds(10), steps: 6);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
@@ -64,43 +61,42 @@ public sealed class IdentitySessionEdgeTests
         harness.Session.SignedIn(FirstToken, clock.GetUtcNow().AddMinutes(15));
 
         AdvanceAndRun(harness, context, TimeSpan.FromMinutes(14) + TimeSpan.FromSeconds(1), steps: 1);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
         harness.Session.SignedOut();
         release.SetException(new HttpRequestException("connection refused"));
 
         AdvanceAndRun(harness, context, TimeSpan.FromSeconds(10), steps: 6);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
         Assert.False(harness.Session.HasAccessToken);
     }
 
     [Fact]
     public async Task A_refused_renewal_of_a_held_token_ends_the_session_and_publishes_an_anonymous_user()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.RefusingRenewal(HttpStatusCode.Unauthorized);
+        var server = harness.Server;
         using var scope = harness.Services.CreateScope();
         var provider = scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
-        harness.Session.SignedIn(FirstToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
         Task<AuthenticationState>? published = null;
         provider.AuthenticationStateChanged += state => published = state;
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
+        var changes = harness.CountChanges();
 
         Assert.False(await harness.Session.RenewAsync());
 
-        Assert.Equal(1, changes);
+        Assert.Equal(1, changes());
         Assert.False(harness.Session.HasAccessToken);
         Assert.NotNull(published);
         Assert.False((await published).User.Identity?.IsAuthenticated);
         Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_refused_renewal_ends_a_held_session_even_when_nothing_listens_to_the_session()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.SessionExpired)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.RefusingRenewal(HttpStatusCode.Forbidden);
+        var server = harness.Server;
         using var session = new IdentitySession(
             harness.Services.GetRequiredService<IHttpClientFactory>(),
             harness.Services.GetRequiredService<IOptions<OmniIdentityClientOptions>>(),
@@ -111,7 +107,7 @@ public sealed class IdentitySessionEdgeTests
 
         Assert.False(session.HasAccessToken);
         Assert.Null(await session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
@@ -120,54 +116,41 @@ public sealed class IdentitySessionEdgeTests
         var server = new FakeIdentityServer((_, _) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", Encoding.UTF8, "application/json") }));
         using var harness = new ClientHarness(server);
-        harness.Session.SignedIn(FirstToken, harness.Clock.GetUtcNow().AddMinutes(15));
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
+        harness.SignIn(FirstToken);
+        var changes = harness.CountChanges();
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Session.RenewAsync());
 
         Assert.Contains("no access token", error.Message, StringComparison.Ordinal);
-        Assert.Equal(0, changes);
+        Assert.Equal(0, changes());
         Assert.Equal(FirstToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_renewal_answered_after_a_sign_out_drops_its_token_and_the_session_stays_closed()
     {
-        var received = new TaskCompletionSource();
-        var release = new TaskCompletionSource();
-        var clock = ClientHarness.NewClock();
-        var server = new FakeIdentityServer(async (_, _) =>
-        {
-            received.TrySetResult();
-            await release.Task;
-            return FakeIdentityServer.Json(new AccessTokenResponse(FirstToken, clock.GetUtcNow().AddMinutes(15)));
-        });
-        using var harness = new ClientHarness(server, clock);
+        using var held = HeldAnswer.Renewal(FirstToken);
+        var harness = held.Harness;
+        var server = held.Server;
         using var scope = harness.Services.CreateScope();
         var provider = scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
 
         var pending = harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken);
-        await received.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await held.ReceivedAsync();
         harness.Session.SignedOut();
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
-        release.SetResult();
+        var changes = harness.CountChanges();
+        held.Release();
 
         Assert.Null(await pending);
-        Assert.False(harness.Session.HasAccessToken);
-        Assert.Equal(0, changes);
-        Assert.False((await provider.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated);
-        Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        await harness.AssertStaysSignedOutAsync(provider, changes, refreshes: 1);
     }
 
     [Fact]
     public async Task A_session_built_without_the_api_address_refuses_to_renew_and_sends_nothing()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
         var factory = harness.Services.GetRequiredService<IHttpClientFactory>();
         using var session = new IdentitySession(factory, Options.Create(new OmniIdentityClientOptions()), harness.Clock);
 
@@ -180,14 +163,14 @@ public sealed class IdentitySessionEdgeTests
     [Fact]
     public async Task Signing_in_and_out_publishes_the_matching_authentication_state()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
         using var scope = harness.Services.CreateScope();
         var provider = scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         var published = new List<Task<AuthenticationState>>();
         provider.AuthenticationStateChanged += published.Add;
 
-        harness.Session.SignedIn(FirstToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
         harness.Session.SignedOut();
 
         Assert.Equal(2, published.Count);
@@ -199,14 +182,14 @@ public sealed class IdentitySessionEdgeTests
     [Fact]
     public async Task A_disposed_authentication_state_provider_no_longer_follows_the_session()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.OK);
+        var server = harness.Server;
         var provider = new IdentityAuthenticationStateProvider(harness.Session);
         var published = 0;
         provider.AuthenticationStateChanged += _ => published++;
 
         provider.Dispose();
-        harness.Session.SignedIn(FirstToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
 
         Assert.Equal(0, published);
         Assert.Equal("Ada", (await provider.GetAuthenticationStateAsync()).User.Identity?.Name);
@@ -228,137 +211,118 @@ public sealed class IdentitySessionEdgeTests
         Assert.Equal(1, context.Pending);
         Assert.Empty(server.Requests);
         harness.Session.SignedOut();
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
+        var changes = harness.CountChanges();
         context.RunPending();
 
         Assert.False(await renewal);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
-        Assert.False(harness.Session.HasAccessToken);
-        Assert.Equal(0, changes);
-        Assert.False((await provider.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated);
-        Assert.Null(await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
+        await harness.AssertStaysSignedOutAsync(provider, changes, refreshes: 1);
     }
 
     [Fact]
     public async Task A_renewal_refused_after_a_sign_in_keeps_the_token_of_that_sign_in()
     {
-        var received = new TaskCompletionSource();
-        var release = new TaskCompletionSource();
-        var server = new FakeIdentityServer(async (_, _) =>
-        {
-            received.TrySetResult();
-            await release.Task;
-            return FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
-        });
-        using var harness = new ClientHarness(server);
+        using var held = HeldAnswer.RefusedRenewal();
+        var harness = held.Harness;
+        var server = held.Server;
 
         var pending = harness.Session.RenewAsync();
-        await received.Task.WaitAsync(TestContext.Current.CancellationToken);
-        harness.Session.SignedIn(SecondToken, harness.Clock.GetUtcNow().AddMinutes(15));
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
-        release.SetResult();
+        await held.ReceivedAsync();
+        harness.SignIn(SecondToken);
+        var changes = harness.CountChanges();
+        held.Release();
 
         Assert.False(await pending);
         Assert.True(harness.Session.HasAccessToken);
-        Assert.Equal(0, changes);
+        Assert.Equal(0, changes());
         Assert.Equal(SecondToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_renewal_answered_after_a_sign_in_drops_its_older_token()
     {
-        var received = new TaskCompletionSource();
-        var release = new TaskCompletionSource();
-        var clock = ClientHarness.NewClock();
-        var server = new FakeIdentityServer(async (_, _) =>
-        {
-            received.TrySetResult();
-            await release.Task;
-            return FakeIdentityServer.Json(new AccessTokenResponse(FirstToken, clock.GetUtcNow().AddMinutes(15)));
-        });
-        using var harness = new ClientHarness(server, clock);
+        using var held = HeldAnswer.Renewal(FirstToken);
+        var harness = held.Harness;
+        var server = held.Server;
 
         var pending = harness.Session.RenewAsync();
-        await received.Task.WaitAsync(TestContext.Current.CancellationToken);
-        harness.Session.SignedIn(SecondToken, clock.GetUtcNow().AddMinutes(15));
-        var changes = 0;
-        harness.Session.Changed += () => changes++;
-        release.SetResult();
+        await held.ReceivedAsync();
+        harness.Session.SignedIn(SecondToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        var changes = harness.CountChanges();
+        held.Release();
 
         Assert.False(await pending);
-        Assert.Equal(0, changes);
+        Assert.Equal(0, changes());
         Assert.Equal(SecondToken, await harness.Session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public void A_background_renewal_that_fails_after_the_session_is_disposed_is_not_retried()
     {
-        var clock = ClientHarness.NewClock();
-        IdentitySession session = null!;
-        var server = new FakeIdentityServer((_, _) =>
-        {
-            // The application shuts down while the renewal is on the wire, then the server turns out unreachable.
-            session.Dispose();
-            throw new HttpRequestException("connection refused");
-        });
-        using var harness = new ClientHarness(server, clock);
-        session = harness.Session;
+        // The application shuts down while the renewal is on the wire, then the server turns out unreachable.
+        using var harness = StartDisposingOnRenewal(_ => throw new HttpRequestException("connection refused"));
+        var server = harness.Server;
         var context = new IdentitySessionManualContext();
-        session.SignedIn(FirstToken, clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
 
         AdvanceAndRun(harness, context, TimeSpan.FromMinutes(14) + TimeSpan.FromSeconds(1), steps: 1);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
 
         // A retry would be due 10 seconds later; a disposed session never calls the server again.
         AdvanceAndRun(harness, context, TimeSpan.FromSeconds(10), steps: 6);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_background_renewal_that_succeeds_after_the_session_is_disposed_schedules_no_further_renewal()
     {
-        var clock = ClientHarness.NewClock();
-        IdentitySession session = null!;
-        var server = new FakeIdentityServer((_, _) =>
-        {
-            session.Dispose();
-            return Task.FromResult(FakeIdentityServer.Json(new AccessTokenResponse(SecondToken, clock.GetUtcNow().AddMinutes(15))));
-        });
-        using var harness = new ClientHarness(server, clock);
-        session = harness.Session;
+        using var harness = StartDisposingOnRenewal(clock => Task.FromResult(
+            FakeIdentityServer.Json(new AccessTokenResponse(SecondToken, clock.GetUtcNow().AddMinutes(15)))));
+        var server = harness.Server;
+        var session = harness.Session;
         var context = new IdentitySessionManualContext();
-        session.SignedIn(FirstToken, clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
 
         AdvanceAndRun(harness, context, TimeSpan.FromMinutes(14) + TimeSpan.FromSeconds(1), steps: 1);
         // Shares the renewal if it is still answering, or reads the token it stored.
         Assert.Equal(SecondToken, await session.GetAccessTokenAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
 
         // The new token would be renewed 14 minutes later; a disposed session never calls the server again.
         AdvanceAndRun(harness, context, TimeSpan.FromMinutes(1), steps: 15);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 
     [Fact]
     public async Task A_refused_renewal_cancels_the_renewal_scheduled_for_the_token_it_ended()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(FakeIdentityServer.Problem(HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.RefusingRenewal(HttpStatusCode.Unauthorized);
+        var server = harness.Server;
         var context = new IdentitySessionManualContext();
-        harness.Session.SignedIn(FirstToken, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(FirstToken);
 
         Assert.False(await harness.Session.RenewAsync());
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
 
         // The renewal scheduled for the ended token was due 14 minutes after the sign-in.
         AdvanceAndRun(harness, context, TimeSpan.FromMinutes(1), steps: 15);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
         Assert.False(harness.Session.HasAccessToken);
+    }
+
+    // A harness whose server disposes the session before it answers the renewal.
+    private static ClientHarness StartDisposingOnRenewal(Func<TimeProvider, Task<HttpResponseMessage>> answer)
+    {
+        ClientHarness? harness = null;
+        var server = new FakeIdentityServer((_, _) =>
+        {
+            harness!.Session.Dispose();
+            return answer(harness.Clock);
+        });
+        harness = new ClientHarness(server);
+        return harness;
     }
 
     // Moves the fake clock in steps and runs, on the test thread, every renewal a timer started.
