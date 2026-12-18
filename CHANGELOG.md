@@ -18,15 +18,22 @@ project uses Semantic Versioning.
 - Blazor client: `IdentityImpersonationClient`, `ImpersonationBanner`, `ViewAsForm`, `ImpersonationClaims`, the
   `/admin/impersonations` page, and "View as" on `/admin/users` and `/account/organizations`.
 - Blazor client: `IdentityMessages.DescribeForTwoFactorSignIn`.
+- Contracts: `OrganizationMembership.Manages` (an init property, not a constructor parameter) tells whether the user may
+  manage the members of the organization; `GET organizations` and the profile set it. The Blazor organizations page
+  offers "View as" only in the organizations the user manages.
+- Contracts: `ImpersonationEndReasons.Disabled` (`disabled`), the end of an impersonation the host turned off.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
   justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
 ### Changed
 
 - Schema: a new table, `impersonations` (with the configured prefix). Add it to the host's migration.
-- Contracts: `IdentityFeatures` gains `ImpersonationEnabled` (last parameter, default `false`).
-- Server: the profile, password and authenticator routes, and every `admin/*` route, answer 403
-  `impersonation_restricted` to an impersonation token.
+- Contracts, breaking for binaries: `IdentityFeatures` gains `ImpersonationEnabled` (last parameter, default `false`).
+  Source that calls the constructor compiles unchanged; source that deconstructs the record names one more element.
+  The constructor and `Deconstruct` signatures change, so an assembly compiled against an earlier version that calls
+  either fails with `MissingMethodException` until it is rebuilt against this version.
+- Server: the profile, password and authenticator routes, organization creation, adding or removing a member or
+  changing its roles, and every `admin/*` route, answer 403 `impersonation_restricted` to an impersonation token.
 - Server, breaking for source: `AddOmniIdentity` (`OmniIdentityServiceCollectionExtensions`) moves to the namespace
   `OmniEurope.Identity.DependencyInjection` and `MapOmniIdentity` (`OmniIdentityEndpointRouteBuilderExtensions`) moves to
   `OmniEurope.Identity.Routing`; type and method names are unchanged. A host adds
@@ -41,6 +48,15 @@ project uses Semantic Versioning.
 
 - Server: while an impersonation runs on a session, the actor's ordinary access tokens of that session are refused,
   and an impersonation token is refused as soon as its impersonation ends.
+- Server: turning `Impersonation.Enabled` off is a kill switch: every running impersonation token is refused at once and
+  the actor's next renewal ends the impersonation as `disabled`.
+- Server: `POST impersonation` answers the same 403 `forbidden`, before any user or organization lookup and before
+  validating the request, to an actor who is neither an administrator nor a manager of any organization, so it cannot
+  be used to learn which accounts or organizations exist.
+- Server: an organization manager reading the audit trail does not see the remote address of the impersonations an
+  administrator started; the `impersonations` table records it at the start (`StartedByAdministrator`).
+- Threat model: the window during which rights given to the target of a running impersonation are effective for the
+  actor (until the next renewal, one access token lifetime at most) is documented.
 - Dependencies: the framework packages move to 10.0.16 and 11.0.1, and `Microsoft.Bcl.Cryptography` is pinned to those versions, which removes the known high severity advisories on `Microsoft.Extensions.Validation` 10.0.15 and `Microsoft.Bcl.Cryptography` 10.0.2.
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
   token is dropped and the user stays signed out.

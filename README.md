@@ -163,6 +163,9 @@ removing one) needs an administrator, or in that organization:
   holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
 - holding the owner role to assign the owner role, or to remove an owner or change its roles.
 
+`GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
+a client can tell where to offer member management and "View as"; the server checks every request again.
+
 When e-mail confirmation is required, an account whose address is not confirmed is answered as an unknown address
 (404 `not_found`): an address nobody proved cannot join an organization. Without required confirmation an owner adds
 any account, so the address it was registered with proves nothing.
@@ -225,8 +228,10 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   An organization manager names the organization, which they must manage (organizations enabled), and views only a
   member who is neither an owner nor a manager in any of their organizations, whose organizations are all managed by
   the caller, and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the
-  same scope. A target that does not match is answered 404 `not_found`. The check runs again at every token renewal;
-  a renewal that fails it ends the impersonation and gives the actor's token back.
+  same scope. A target that does not match is answered 404 `not_found`. An actor who is neither an administrator nor a
+  manager of any organization gets 403 `forbidden` whatever the request names, before any lookup, so the route never
+  tells which accounts or organizations exist. The check runs again at every token renewal; a renewal that fails it
+  ends the impersonation and gives the actor's token back.
 - **The token.** The impersonation token's `sub` is the target and its `sid` the actor's session; it carries the
   actor in the RFC 8693 `act` claim (`{ sub, email, name }`) and the impersonation id in `oe_imp`. On the server,
   `User.GetIdentityActorId()`, `GetIdentityImpersonationId()` and `IsIdentityImpersonation()` read them. Every
@@ -234,15 +239,19 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   tokens of that session are refused. Session renewal keeps answering impersonation tokens until the end.
 - **The end.** Stop, sign-out, session revocation, the configured duration (never past the session's own end) or a
   new start on the same session. Every end is written once in the audit row with its reason (`stopped`,
-  `signed_out`, `expired`, `session_ended`, `no_longer_allowed`, `replaced`).
+  `signed_out`, `expired`, `session_ended`, `no_longer_allowed`, `replaced`, `disabled`).
+- **Kill switch.** Turning `Impersonation.Enabled` off (and restarting the host) refuses every running impersonation
+  token at once; the actor's next renewal ends the impersonation as `disabled` and answers the actor's own token.
 - **Blocked while viewing as someone** (403 `impersonation_restricted`): changing the profile, the password or the
-  authenticator, starting another impersonation, reading the audit trail, and every `admin/*` route. Mark the
+  authenticator, starting another impersonation, reading the audit trail, creating an organization, adding or removing
+  a member or changing a member's roles, and every `admin/*` route. Mark the
   application's own sensitive routes (keys, credentials, payment details) with `RequireNoImpersonation()` (namespace
   `OmniEurope.Identity.Routing`).
 - **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
   organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
-  Administrators read every row, organization managers the rows of an organization they manage. Rows are never
-  deleted by the package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
+  Administrators read every row, organization managers the rows of an organization they manage, without the remote
+  address of the rows an administrator started (the reason stays visible to them). Rows are never deleted by the
+  package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
 
 The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
 
@@ -321,7 +330,8 @@ dress them. Their texts are in English.
 | `/admin/impersonations` | Administrators: audit trail of impersonations |
 
 With impersonation on, `/admin/users` offers "View as" on enabled users who are not administrators, and
-`/account/organizations` on the members of the shown organization; both ask for the reason. Put
+`/account/organizations` on the members of the shown organization when the user manages it
+(`OrganizationMembership.Manages`); both ask for the reason. Put
 `<ImpersonationBanner />` in the layout, above the body: while the user views as someone, it says who they view as
 and who they really are, with a button that stops (`StoppedPath`, `/` by default). It renders nothing otherwise.
 `ImpersonationClaims.ReadActor` reads the actor for any other display.
