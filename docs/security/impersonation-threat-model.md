@@ -64,8 +64,22 @@ An actor could use the start route to learn which accounts or organizations exis
 - An actor who is neither an administrator nor a manager of at least one organization (and nobody but an
   administrator when organizations are off) gets the same 403 `forbidden` whatever the request names, before any user
   or organization is looked up and before the request is validated.
-- An actor who may view as someone still gets precise answers (`not_found`, `validation_failed`): within their own
-  rights, as an administrator or a manager, they can already list the users or members concerned.
+- Managing an organization is no high bar: by default any user may create one (`Organizations.AnyUserCanCreate`) and
+  manages it at once. An organization manager's request is therefore answered in an order that never depends on an
+  account outside the organization it names. First the organization: one it does not manage, or that does not exist,
+  is 403 `forbidden` whoever is named. Then the target, looked up only as a member of that organization: an unknown id
+  and an account that is not a member are the same 404 `not_found` ("No such member."). Only then the target itself:
+  a member the manager may not view as (an administrator, a disabled account, an owner or manager, a member holding
+  more than the manager) is one 403 `forbidden`, whatever the reason, because the member listing the manager reads
+  (names, addresses and organization roles) shows neither the administrator flag nor the disabled state; naming
+  themselves is 400 `validation_failed`. What the manager can tell apart is a member from a non-member of its own
+  organization, which that listing already shows.
+- An administrator gets the precise answers (`not_found` for an unknown user, organization or non-member,
+  `validation_failed` for themselves or a disabled account, `forbidden` for an administrator): the administration
+  routes already list every account with these facts.
+- Limit: the answers are identical and run the same queries for an unknown id and an account outside the
+  organization, but their timing is not made constant. The package does not rate limit the start route; a host that
+  fears timing measurements limits it (or every signed-in route) itself.
 
 ### Token replay
 

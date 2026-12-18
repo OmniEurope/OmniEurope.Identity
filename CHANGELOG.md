@@ -51,8 +51,15 @@ project uses Semantic Versioning.
 - Server: turning `Impersonation.Enabled` off is a kill switch: every running impersonation token is refused at once and
   the actor's next renewal ends the impersonation as `disabled`.
 - Server: `POST impersonation` answers the same 403 `forbidden`, before any user or organization lookup and before
-  validating the request, to an actor who is neither an administrator nor a manager of any organization, so it cannot
-  be used to learn which accounts or organizations exist.
+  validating the request, to an actor who is neither an administrator nor a manager of any organization.
+- Server: `POST impersonation` tells an organization manager nothing about accounts outside the organization it names
+  (any user may create an organization by default, and manages it): an organization it does not manage, or that does
+  not exist, is 403 `forbidden` whoever is named; inside it, an unknown id and an account that is not a member are the
+  same 404 `not_found` ("No such member."); a member it may not view as (administrator, disabled, owner or manager,
+  holding more than the manager) is 403 `forbidden` whatever the reason. Administrators keep the precise answers.
+- Server: `GET organizations` and the profile read which organizations the user manages in one query instead of
+  several per membership.
+- Blazor client: `/account/organizations` no longer offers "View as" on the user's own row.
 - Server: an organization manager reading the audit trail does not see the remote address of the impersonations an
   administrator started; the `impersonations` table records it at the start (`StartedByAdministrator`).
 - Threat model: the window during which rights given to the target of a running impersonation are effective for the

@@ -223,15 +223,21 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 | `POST impersonation/stop` | Stop: answers the actor's own access token |
 | `GET impersonations?organizationId=&skip=&take=` | Audit trail, newest first |
 
-- **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator (403
-  `forbidden`). An administrator views any other user; with an organization named, the user must be a member of it.
-  An organization manager names the organization, which they must manage (organizations enabled), and views only a
-  member who is neither an owner nor a manager in any of their organizations, whose organizations are all managed by
-  the caller, and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the
-  same scope. A target that does not match is answered 404 `not_found`. An actor who is neither an administrator nor a
-  manager of any organization gets 403 `forbidden` whatever the request names, before any lookup, so the route never
-  tells which accounts or organizations exist. The check runs again at every token renewal; a renewal that fails it
-  ends the impersonation and gives the actor's token back.
+- **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator. An
+  administrator views any other user; with an organization named, the user must be a member of it. An organization
+  manager names the organization, which they must manage (organizations enabled), and views only a member who is
+  neither an owner nor a manager in any of their organizations, whose organizations are all managed by the caller, and
+  whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the same scope. The
+  check runs again at every token renewal; a renewal that fails it ends the impersonation and gives the actor's token
+  back.
+- **Refusals.** An actor who is neither an administrator nor a manager of any organization gets 403 `forbidden`
+  whatever the request names, before any lookup. An organization manager learns nothing about accounts outside the
+  organization they name: an organization they do not manage, or that does not exist, is 403 `forbidden` whoever is
+  named; inside it, an unknown id and an account that is not a member are the same 404 `not_found` ("No such
+  member."); a member they may not view as (administrator, disabled, owner or manager, or holding more than them) is
+  403 `forbidden` whatever the reason; naming themselves is 400 `validation_failed`. An administrator, who can list
+  every account, gets the precise answers: 404 `not_found` for an unknown user, organization or non-member, 400
+  `validation_failed` for themselves or a disabled account, 403 `forbidden` for an administrator.
 - **The token.** The impersonation token's `sub` is the target and its `sid` the actor's session; it carries the
   actor in the RFC 8693 `act` claim (`{ sub, email, name }`) and the impersonation id in `oe_imp`. On the server,
   `User.GetIdentityActorId()`, `GetIdentityImpersonationId()` and `IsIdentityImpersonation()` read them. Every
@@ -330,7 +336,7 @@ dress them. Their texts are in English.
 | `/admin/impersonations` | Administrators: audit trail of impersonations |
 
 With impersonation on, `/admin/users` offers "View as" on enabled users who are not administrators, and
-`/account/organizations` on the members of the shown organization when the user manages it
+`/account/organizations` on the other members of the shown organization when the user manages it
 (`OrganizationMembership.Manages`); both ask for the reason. Put
 `<ImpersonationBanner />` in the layout, above the body: while the user views as someone, it says who they view as
 and who they really are, with a button that stops (`StoppedPath`, `/` by default). It renders nothing otherwise.
