@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace OmniEurope.Identity.Internal;
 
@@ -9,7 +10,8 @@ namespace OmniEurope.Identity.Internal;
 /// Bearer events: a valid signature is not enough, the session must still be open and the user enabled, so logout, revocation and
 /// disabling take effect at once. A session that runs an impersonation accepts only the tokens of that impersonation, and an impersonation
 /// token only while the impersonation runs, so a stopped, expired or replaced impersonation and a token of the actor issued before the start
-/// are refused at once. Refusals answer problem details.
+/// are refused at once. With impersonation turned off by the host, every impersonation token is refused (kill switch); the next renewal
+/// ends the impersonation and answers the actor's own token. Refusals answer problem details.
 /// </summary>
 internal static class SessionTokenEvents
 {
@@ -29,8 +31,10 @@ internal static class SessionTokenEvents
         var services = context.HttpContext.RequestServices;
         var db = services.GetRequiredService<IdentityDb>();
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var impersonationEnabled = services.GetRequiredService<IOptions<OmniIdentityOptions>>().Value.Impersonation.Enabled;
         var active = signedIn.IsIdentityImpersonation()
-            ? await IsRunningImpersonationAsync(db, signedIn, userId.Value, sessionId.Value, now, context.HttpContext.RequestAborted).ConfigureAwait(false)
+            ? impersonationEnabled
+                && await IsRunningImpersonationAsync(db, signedIn, userId.Value, sessionId.Value, now, context.HttpContext.RequestAborted).ConfigureAwait(false)
             : await db.Sessions.AsNoTracking()
                 .Where(session => session.Id == sessionId && session.UserId == userId && session.RevokedAt == null && session.AbsoluteExpiresAt > now)
                 .Join(db.Users.AsNoTracking(), session => session.UserId, user => user.Id, (_, user) => user)
@@ -40,7 +44,7 @@ internal static class SessionTokenEvents
                     context.HttpContext.RequestAborted).ConfigureAwait(false);
         if (!active)
         {
-            context.Fail("The session is closed, the account is disabled, or the impersonation is not the one the session runs.");
+            context.Fail("The session is closed, the account is disabled, impersonation is off, or the impersonation is not the one the session runs.");
         }
     }
 

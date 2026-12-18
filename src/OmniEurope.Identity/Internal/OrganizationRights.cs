@@ -23,6 +23,22 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
         await ManagesAsync(userId, organizationId, await HoldsOwnerRoleAsync(userId, organizationId, cancellationToken).ConfigureAwait(false), cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>True when the user manages at least one of the organizations it belongs to.</summary>
+    public async Task<bool> ManagesAnyAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var organizations = await db.Members.AsNoTracking().Where(member => member.UserId == userId).Select(member => member.OrganizationId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var organizationId in organizations)
+        {
+            if (await ManagesAsync(userId, organizationId, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>
         OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId == userId, cancellationToken);
 

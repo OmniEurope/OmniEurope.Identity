@@ -23,4 +23,7 @@ public static class ImpersonationEndReasons
 
     /// <summary>Another impersonation started from the same session at the same moment and replaced it.</summary>
     public const string Replaced = "replaced";
+
+    /// <summary>The host turned impersonation off (<c>Impersonation.Enabled = false</c>) while it ran; written at the next renewal.</summary>
+    public const string Disabled = "disabled";
 }

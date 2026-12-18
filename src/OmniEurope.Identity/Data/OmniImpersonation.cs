@@ -34,6 +34,12 @@ public sealed class OmniImpersonation
     /// <summary>Remote address of the start request as the host saw it, or null.</summary>
     public string? IpAddress { get; set; }
 
+    /// <summary>
+    /// True when the actor started it as an administrator of the whole application, decided at the start: an organization manager reading
+    /// the audit trail does not see the remote address of such a record.
+    /// </summary>
+    public bool StartedByAdministrator { get; set; }
+
     /// <summary>Start (UTC).</summary>
     public DateTime StartedAt { get; set; }
 
