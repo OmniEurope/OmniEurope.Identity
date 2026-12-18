@@ -1,9 +1,5 @@
-using System.Net;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -56,9 +52,9 @@ public sealed class ResetPasswordPageTests : BunitContext
         page.Find("#oe-identity-password").Change("short");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.Equal("This password is too weak.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This password is too weak.");
         Assert.NotNull(page.Find("form"));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-password");
         Assert.Empty(page.FindAll("[role=status]"));
     }
 

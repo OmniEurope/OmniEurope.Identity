@@ -1,7 +1,3 @@
-using System.Net;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
-
 namespace OmniEurope.Identity.Blazor.Tests;
 
 public sealed class IdentityAdministrationClientsTests
@@ -154,7 +150,7 @@ public sealed class IdentityAdministrationClientsTests
     private static ClientHarness SignedIn(FakeIdentityServer server)
     {
         var harness = new ClientHarness(server);
-        harness.Session.SignedIn(Token, harness.Clock.GetUtcNow().AddMinutes(15));
+        harness.SignIn(Token);
         return harness;
     }
 }
@@ -166,7 +162,7 @@ public sealed class IdentityTransportFailureTests
     {
         var server = new FakeIdentityServer((_, _) => throw new HttpRequestException("connection refused"));
         using var harness = new ClientHarness(server);
-        var api = harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        var api = harness.NewApiClient();
 
         var result = await api.LoginAsync(new LoginRequest("ada@example.test", "correct horse"), TestContext.Current.CancellationToken);
 
@@ -188,7 +184,7 @@ public sealed class IdentityAuthenticationStateFailureTests
         var state = await provider.GetAuthenticationStateAsync();
 
         Assert.False(state.User.Identity?.IsAuthenticated);
-        Assert.Equal(1, server.CountFor("/session/refresh"));
+        server.AssertRefreshes(1);
     }
 }
 

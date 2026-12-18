@@ -1,12 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Internal;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Refresh and logout edges: unknown cookies, accounts changed by the application, and exchanges that interleave.</summary>
@@ -18,12 +9,12 @@ public sealed class SessionRotationEdgeTests
         await using var host = await StartAsync();
         var session = await host.SignInAsync("unknown-cookie@example.test");
 
-        var response = await Refresh(host, SecureTokens.Create());
+        var response = await host.RefreshAsync(SecureTokens.Create());
 
         await AssertProblemAsync(response, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(string.Empty, CookieOf(response)!.Value);
-        Assert.Null(await RevokedAtAsync(host));
-        Assert.Equal(HttpStatusCode.OK, (await Refresh(host, session.Cookie)).StatusCode);
+        Assert.Null(await host.SessionRevokedAtAsync());
+        Assert.Equal(HttpStatusCode.OK, (await host.RefreshAsync(session.Cookie)).StatusCode);
     }
 
     [Fact]
@@ -36,7 +27,7 @@ public sealed class SessionRotationEdgeTests
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(string.Empty, CookieOf(response)!.Value);
-        Assert.Null(await RevokedAtAsync(host));
+        Assert.Null(await host.SessionRevokedAtAsync());
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, session.AccessToken)).StatusCode);
     }
 
@@ -49,11 +40,11 @@ public sealed class SessionRotationEdgeTests
         await host.WithDbAsync(db => db.Set<OmniUser>().ExecuteUpdateAsync(
             setters => setters.SetProperty(user => user.IsDisabled, true), TestContext.Current.CancellationToken));
 
-        var response = await Refresh(host, session.Cookie);
+        var response = await host.RefreshAsync(session.Cookie);
 
         await AssertProblemAsync(response, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(string.Empty, CookieOf(response)!.Value);
-        Assert.NotNull(await RevokedAtAsync(host));
+        Assert.NotNull(await host.SessionRevokedAtAsync());
         Assert.Empty(await LiveRefreshTokenHashesAsync(host));
     }
 
@@ -66,7 +57,7 @@ public sealed class SessionRotationEdgeTests
         // The application deletes the account after the refresh found the session, before it loads the user.
         hook.Arm(CommandHook.Selects("users"), () => host.WithDbAsync(db => db.Set<OmniUser>().ExecuteDeleteAsync(TestContext.Current.CancellationToken)));
 
-        var response = await Refresh(host, session.Cookie);
+        var response = await host.RefreshAsync(session.Cookie);
 
         Assert.Equal(1, hook.Fired);
         await AssertProblemAsync(response, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
@@ -82,21 +73,13 @@ public sealed class SessionRotationEdgeTests
         var session = await host.SignInAsync("lost-exchange@example.test");
         HttpResponseMessage? winner = null;
         // A second tab presents the same cookie and exchanges it after this request saved its successor, before it claims the token.
-        hook.Arm(CommandHook.Updates("refresh_tokens", "UsedAt", "ReplacedByTokenId"), async () => winner = await Refresh(host, session.Cookie));
+        hook.Arm(CommandHook.Updates("refresh_tokens", "UsedAt", "ReplacedByTokenId"), async () => winner = await host.RefreshAsync(session.Cookie));
 
-        var loser = await Refresh(host, session.Cookie);
+        var loser = await host.RefreshAsync(session.Cookie);
 
         Assert.Equal(1, hook.Fired);
-        Assert.NotNull(winner);
-        var winnerCookie = CookieOf(winner)!.Value;
-        var loserAccess = await ReadAsync<AccessTokenResponse>(loser);
-        Assert.Null(CookieOf(loser));
-        Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, loserAccess.AccessToken)).StatusCode);
         // The successor the loser saved was never handed out: it is deleted and the winner's token is the only live one.
-        Assert.Equal([SecureTokens.Hash(winnerCookie)], await LiveRefreshTokenHashesAsync(host));
-        Assert.Equal(2, await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken)));
-        Assert.Null(await RevokedAtAsync(host));
-        Assert.Equal(HttpStatusCode.OK, (await Refresh(host, winnerCookie)).StatusCode);
+        await AssertOnlyTheWinnersTokenLivesAsync(host, winner, loser, tokenRows: 2);
     }
 
     [Fact]
@@ -105,23 +88,23 @@ public sealed class SessionRotationEdgeTests
         var hook = new CommandHook();
         await using var host = await StartAsync(new HostSettings { Services = hook.Register });
         var session = await host.SignInAsync("copied-retry@example.test");
-        var successor = CookieOf(await Refresh(host, session.Cookie))!.Value;
+        var successor = CookieOf(await host.RefreshAsync(session.Cookie))!.Value;
         host.Time.Advance(TimeSpan.FromSeconds(5));
         HttpResponseMessage? holder = null;
         // The holder of the successor uses it after the retry moved the exchanged token, before the retry withdraws that successor.
-        hook.Arm(CommandHook.Updates("refresh_tokens", "UsedAt"), async () => holder = await Refresh(host, successor));
+        hook.Arm(CommandHook.Updates("refresh_tokens", "UsedAt"), async () => holder = await host.RefreshAsync(successor));
 
-        var retry = await Refresh(host, session.Cookie);
+        var retry = await host.RefreshAsync(session.Cookie);
 
         Assert.Equal(1, hook.Fired);
         await AssertProblemAsync(retry, HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
         Assert.Equal(string.Empty, CookieOf(retry)!.Value);
-        Assert.NotNull(await RevokedAtAsync(host));
+        Assert.NotNull(await host.SessionRevokedAtAsync());
         Assert.NotNull(holder);
         Assert.Equal(HttpStatusCode.OK, holder.StatusCode);
         // The retry's replacement was never handed out; the holder's new token dies with the session.
         Assert.Equal(3, await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken)));
-        await AssertProblemAsync(await Refresh(host, CookieOf(holder)!.Value), HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
+        await AssertProblemAsync(await host.RefreshAsync(CookieOf(holder)!.Value), HttpStatusCode.Unauthorized, IdentityErrorCodes.SessionExpired);
     }
 
     [Fact]
@@ -130,33 +113,34 @@ public sealed class SessionRotationEdgeTests
         var hook = new CommandHook();
         await using var host = await StartAsync(new HostSettings { Services = hook.Register });
         var session = await host.SignInAsync("two-retries@example.test");
-        Assert.NotNull(CookieOf(await Refresh(host, session.Cookie)));
+        Assert.NotNull(CookieOf(await host.RefreshAsync(session.Cookie)));
         host.Time.Advance(TimeSpan.FromSeconds(5));
         HttpResponseMessage? winner = null;
         // A second retry of the same exchanged token replaces the successor after this retry read it, before this retry moves the token.
-        hook.Arm(CommandHook.Updates("refresh_tokens", "ReplacedByTokenId"), async () => winner = await Refresh(host, session.Cookie));
+        hook.Arm(CommandHook.Updates("refresh_tokens", "ReplacedByTokenId"), async () => winner = await host.RefreshAsync(session.Cookie));
 
-        var loser = await Refresh(host, session.Cookie);
+        var loser = await host.RefreshAsync(session.Cookie);
 
         Assert.Equal(1, hook.Fired);
         Assert.NotNull(winner);
         Assert.Equal(HttpStatusCode.OK, winner.StatusCode);
+        // The loser's replacement was never handed out: it is deleted, and the winner's token is the only live one.
+        await AssertOnlyTheWinnersTokenLivesAsync(host, winner, loser, tokenRows: 3);
+    }
+
+    /// <summary>The loser got a fresh access token but no cookie, the winner's cookie is the only live token and still renews, and the session stands.</summary>
+    private static async Task AssertOnlyTheWinnersTokenLivesAsync(IdentityTestHost host, HttpResponseMessage? winner, HttpResponseMessage loser, int tokenRows)
+    {
+        Assert.NotNull(winner);
         var winnerCookie = CookieOf(winner)!.Value;
         var loserAccess = await ReadAsync<AccessTokenResponse>(loser);
         Assert.Null(CookieOf(loser));
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync(IdentityRoutes.Me, loserAccess.AccessToken)).StatusCode);
-        // The loser's replacement was never handed out: it is deleted, and the winner's token is the only live one.
         Assert.Equal([SecureTokens.Hash(winnerCookie)], await LiveRefreshTokenHashesAsync(host));
-        Assert.Equal(3, await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken)));
-        Assert.Null(await RevokedAtAsync(host));
-        Assert.Equal(HttpStatusCode.OK, (await Refresh(host, winnerCookie)).StatusCode);
+        Assert.Equal(tokenRows, await host.WithDbAsync(db => db.Set<OmniRefreshToken>().CountAsync(TestContext.Current.CancellationToken)));
+        Assert.Null(await host.SessionRevokedAtAsync());
+        Assert.Equal(HttpStatusCode.OK, (await host.RefreshAsync(winnerCookie)).StatusCode);
     }
-
-    private static Task<HttpResponseMessage> Refresh(IdentityTestHost host, string cookie) =>
-        host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: cookie, guard: true);
-
-    private static Task<DateTime?> RevokedAtAsync(IdentityTestHost host) =>
-        host.WithDbAsync(db => db.Set<OmniSession>().Select(session => session.RevokedAt).SingleAsync(TestContext.Current.CancellationToken));
 
     private static Task<List<string>> LiveRefreshTokenHashesAsync(IdentityTestHost host) =>
         host.WithDbAsync(async db =>

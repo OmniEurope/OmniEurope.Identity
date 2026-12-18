@@ -1,9 +1,5 @@
-using System.Net;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -77,9 +73,7 @@ public sealed class ConfirmEmailPageTests : BunitContext
             "/api/identity/email/confirm" => confirmed,
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         }));
-        Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
-        Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
+        PageServer.Attach(this, server);
         return server;
     }
 }

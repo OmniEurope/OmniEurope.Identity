@@ -1,10 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>The unique slug of a new organization: the first free suffix, read in one statement, and the creations that race for it.</summary>
@@ -54,9 +47,8 @@ public sealed class OrganizationSlugTests
     public async Task A_creation_whose_slug_another_request_saved_first_takes_the_next_free_slug()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { Identity = options => options.Organizations.Enabled = true, Services = hook.Register });
-        var alice = await host.SignInAsync("alice@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
+        await using var host = await StartWithHookAsync(hook);
+        var (alice, bob) = await SignInAliceAndBobAsync(host);
         HttpResponseMessage? rival = null;
         // Bob creates the same name after Alice's creation chose its slug, before it saves.
         hook.ArmBeforeTransaction(async () => rival = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Raced"), bob.AccessToken));
@@ -79,9 +71,8 @@ public sealed class OrganizationSlugTests
     public async Task A_creation_that_loses_its_slug_three_times_in_a_row_answers_too_many_requests_and_creates_nothing()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { Identity = options => options.Organizations.Enabled = true, Services = hook.Register });
-        var alice = await host.SignInAsync("alice@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
+        await using var host = await StartWithHookAsync(hook);
+        var (alice, bob) = await SignInAliceAndBobAsync(host);
         var rivals = 0;
         // Before each attempt of Alice saves, Bob saves the same name first, so every slug Alice chose is taken.
         async Task RivalAsync()
@@ -125,4 +116,10 @@ public sealed class OrganizationSlugTests
         Assert.Contains(nameof(DbUpdateException), body, StringComparison.Ordinal);
         Assert.Equal(0, await host.WithDbAsync(db => db.Set<OmniOrganizationMember>().CountAsync(TestContext.Current.CancellationToken)));
     }
+
+    private static Task<IdentityTestHost> StartWithHookAsync(CommandHook hook) =>
+        StartAsync(new HostSettings { Identity = options => options.Organizations.Enabled = true, Services = hook.Register });
+
+    private static async Task<(TestSession Alice, TestSession Bob)> SignInAliceAndBobAsync(IdentityTestHost host) =>
+        (await host.SignInAsync("alice@example.test"), await host.SignInAsync("bob@example.test"));
 }

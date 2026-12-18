@@ -1,7 +1,5 @@
-using System.Net;
 using Bunit;
 using OmniEurope.Identity.Blazor.Components;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -40,7 +38,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
 
         settings.Find("button").Click();
 
-        settings.WaitForAssertion(() => Assert.Equal("This feature is turned off.", settings.Find("[role=alert]").TextContent));
+        AssertAlert(settings, "This feature is turned off.");
         Assert.Equal("Set up an authenticator", settings.Find("button").TextContent);
         Assert.Empty(settings.FindAll("dd"));
     }
@@ -90,20 +88,15 @@ public sealed class TwoFactorSettingsTests : BunitContext
     [Fact]
     public void A_wrong_code_shows_the_reason_keeps_the_key_clears_the_fields_and_notifies_nobody()
     {
-        PageServer.Use(this, (_, route) => route switch
-        {
-            IdentityRoutes.TwoFactorSetup => PageServer.Answer(FakeIdentityServer.Json(Setup)),
-            IdentityRoutes.TwoFactorEnable => PageServer.Refused(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidTwoFactorCode),
-            _ => null,
-        });
+        ServeRefusedEnable(IdentityErrorCodes.InvalidTwoFactorCode);
         var settings = OpenSetup();
 
         Enable(settings, "000000");
 
-        settings.WaitForAssertion(() => Assert.Equal("Wrong or expired code.", settings.Find("[role=alert]").TextContent));
+        AssertAlert(settings, "Wrong or expired code.");
         Assert.Equal(Setup.SharedKey, settings.FindAll("dd code")[0].TextContent);
-        Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-code").GetAttribute("value") ?? string.Empty);
-        Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-current-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(settings, "#oe-identity-two-factor-code");
+        AssertEmptyField(settings, "#oe-identity-two-factor-current-password");
         BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         Assert.Empty(settings.FindAll(".oe-identity-recovery-codes"));
         Assert.Equal(0, _changed);
@@ -112,17 +105,12 @@ public sealed class TwoFactorSettingsTests : BunitContext
     [Fact]
     public void A_wrong_current_password_when_turning_it_on_reads_as_a_wrong_password()
     {
-        PageServer.Use(this, (_, route) => route switch
-        {
-            IdentityRoutes.TwoFactorSetup => PageServer.Answer(FakeIdentityServer.Json(Setup)),
-            IdentityRoutes.TwoFactorEnable => PageServer.Refused(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials),
-            _ => null,
-        });
+        ServeRefusedEnable(IdentityErrorCodes.InvalidCredentials);
         var settings = OpenSetup();
 
         Enable(settings, "123456");
 
-        settings.WaitForAssertion(() => Assert.Equal("Wrong password.", settings.Find("[role=alert]").TextContent));
+        AssertAlert(settings, "Wrong password.");
     }
 
     [Fact]
@@ -143,7 +131,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.WaitForAssertion(() =>
         {
             Assert.Equal(1, _changed);
-            Assert.Equal(string.Empty, settings.Find("#oe-identity-two-factor-password").GetAttribute("value") ?? string.Empty);
+            AssertEmptyField(settings, "#oe-identity-two-factor-password");
             BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         });
         Assert.Contains("\"password\":\"correct horse\"", server.SentTo(IdentityRoutes.TwoFactorDisable).Body, StringComparison.Ordinal);
@@ -159,7 +147,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.Find("#oe-identity-two-factor-password").Change("wrong");
         settings.Find("form").Submit();
 
-        settings.WaitForAssertion(() => Assert.Equal("Wrong password.", settings.Find("[role=alert]").TextContent));
+        AssertAlert(settings, "Wrong password.");
         Assert.NotNull(settings.Find("#oe-identity-two-factor-password"));
         Assert.Equal(0, _changed);
     }
@@ -170,6 +158,14 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.Find("#oe-identity-two-factor-code").Change(code);
         settings.Find("form").Submit();
     }
+
+    private void ServeRefusedEnable(string errorCode) =>
+        PageServer.Use(this, (_, route) => route switch
+        {
+            IdentityRoutes.TwoFactorSetup => PageServer.Answer(FakeIdentityServer.Json(Setup)),
+            IdentityRoutes.TwoFactorEnable => PageServer.Refused(HttpStatusCode.BadRequest, errorCode),
+            _ => null,
+        });
 
     private IRenderedComponent<TwoFactorSettings> OpenSetup()
     {

@@ -1,9 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class EmailFlowTests
@@ -51,7 +45,7 @@ public sealed class EmailFlowTests
         await AssertProblemAsync(await host.LoginAsync("reset@example.test"), HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
         Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync("reset@example.test", NewPassword)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetAsync(IdentityRoutes.Me, session.AccessToken)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await host.SendAsync(HttpMethod.Post, IdentityRoutes.Refresh, cookie: session.Cookie, guard: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.RefreshAsync(session.Cookie)).StatusCode);
     }
 
     [Fact]
@@ -209,9 +203,7 @@ public sealed class EmailFlowTests
 
         var response = await host.PostAsync(IdentityRoutes.ResendConfirmation, new ResendConfirmationRequest("settled@example.test"));
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(sentBefore, host.Email.Sent.Count);
+        await host.AssertAcceptedSilentlyAsync(response, sentBefore);
     }
 
     [Fact]

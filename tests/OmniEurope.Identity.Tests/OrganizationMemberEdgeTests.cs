@@ -1,10 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Unknown organizations, malformed requests and the administrator and owner paths of the member management.</summary>
@@ -28,8 +21,7 @@ public sealed class OrganizationMemberEdgeTests
     public async Task Every_member_route_answers_not_found_for_an_unknown_organization()
     {
         await using var host = await StartAsync(RolesWithOrganizations());
-        var admin = await host.SignInAdministratorAsync();
-        var bob = await host.SignInAsync("bob@example.test");
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
         var members = AdminActions.Members(Guid.NewGuid());
 
         var listed = await host.GetAsync(members, admin.AccessToken);
@@ -55,16 +47,14 @@ public sealed class OrganizationMemberEdgeTests
         var response = await host.SendJsonAsync(HttpMethod.Post, AdminActions.Members(organization.Id), json, owner.AccessToken);
 
         await AssertProblemAsync(response, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
-        Assert.Equal([owner.UserId], await MemberIdsAsync(host, owner, organization.Id));
+        await AssertOwnerIsTheOnlyMemberAsync(host, owner, organization.Id);
     }
 
     [Fact]
     public async Task A_member_added_without_a_role_list_joins_with_no_role()
     {
         await using var host = await StartAsync(RolesWithOrganizations());
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (owner, bob, organization) = await host.SetUpTeamWithoutAdministratorAsync();
 
         var added = await ReadAsync<OrganizationMemberSummary>(
             await host.SendJsonAsync(HttpMethod.Post, AdminActions.Members(organization.Id), """{"email":"bob@example.test"}""", owner.AccessToken));
@@ -77,24 +67,19 @@ public sealed class OrganizationMemberEdgeTests
     public async Task Removing_someone_who_is_not_a_member_answers_not_found()
     {
         await using var host = await StartAsync(RolesWithOrganizations());
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (owner, bob, organization) = await host.SetUpTeamWithoutAdministratorAsync();
 
         var response = await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(organization.Id)}/{bob.UserId}", null, owner.AccessToken);
 
         await AssertProblemAsync(response, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
-        Assert.Equal([owner.UserId], await MemberIdsAsync(host, owner, organization.Id));
+        await AssertOwnerIsTheOnlyMemberAsync(host, owner, organization.Id);
     }
 
     [Fact]
     public async Task An_administrator_outside_the_organization_hands_out_any_role_including_owner()
     {
         await using var host = await StartAsync(RolesWithOrganizations());
-        var admin = await host.SignInAdministratorAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
         var auditor = await host.CreateRoleAsync(admin, "Auditor", TestAppEndpoints.ReportRead);
         var ownerRole = (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 
@@ -122,6 +107,9 @@ public sealed class OrganizationMemberEdgeTests
         var membership = Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, owner.AccessToken)));
         Assert.Equal(["Owner"], membership.Roles);
     }
+
+    private static async Task AssertOwnerIsTheOnlyMemberAsync(IdentityTestHost host, TestSession owner, Guid organizationId) =>
+        Assert.Equal([owner.UserId], await MemberIdsAsync(host, owner, organizationId));
 
     private static async Task<List<Guid>> MemberIdsAsync(IdentityTestHost host, TestSession member, Guid organizationId) =>
         [.. (await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(AdminActions.Members(organizationId), member.AccessToken))).Select(summary => summary.UserId)];

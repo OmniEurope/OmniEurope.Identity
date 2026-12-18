@@ -16,5 +16,11 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="System.Net" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="OmniEurope.Identity.Contracts" />
+    <Using Include="OmniEurope.Identity.Blazor.Pages" />
+    <Using Include="OmniEurope.Identity.Blazor.Tests.AdminFixtures" Static="true" />
+    <Using Include="OmniEurope.Identity.Blazor.Tests.PageElements" Static="true" />
   </ItemGroup>
 </Project>

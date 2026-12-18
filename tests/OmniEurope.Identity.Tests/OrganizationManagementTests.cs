@@ -1,9 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class OrganizationManagementTests
@@ -82,10 +76,7 @@ public sealed class OrganizationManagementTests
     public async Task A_member_added_with_roles_holds_them_in_that_organization_only()
     {
         await using var host = await StartAsync(Roles());
-        var admin = await host.SignInAdministratorAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
         await GiveOwnerRoleAsync(host, admin, IdentityPermissions.ManageOrganization, TestAppEndpoints.ProjectRead);
 
@@ -135,10 +126,8 @@ public sealed class OrganizationManagementTests
     public async Task In_none_mode_only_the_owner_manages_members()
     {
         await using var host = await StartAsync(new HostSettings { Identity = options => options.Organizations.Enabled = true });
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
+        var (owner, bob, organization) = await host.SetUpTeamWithoutAdministratorAsync();
         await host.SignInAsync("carol@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
         var members = AdminActions.Members(organization.Id);
 
         var ownerAdds = await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", []), owner.AccessToken);
@@ -178,11 +167,8 @@ public sealed class OrganizationManagementTests
     public async Task A_manager_who_is_not_owner_can_neither_make_an_owner_nor_touch_one()
     {
         await using var host = await StartAsync(Roles());
-        var admin = await host.SignInAdministratorAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
         await host.SignInAsync("carol@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
         var members = AdminActions.Members(organization.Id);
         var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
         var ownerRole = await OwnerRoleAsync(host, admin);
@@ -228,10 +214,7 @@ public sealed class OrganizationManagementTests
     public async Task An_administrator_cannot_take_the_owner_role_from_the_last_owner_through_the_role_assignments()
     {
         await using var host = await StartAsync(Roles());
-        var admin = await host.SignInAdministratorAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
         var ownerRole = await OwnerRoleAsync(host, admin);
 
         var lastOwner = await host.SendAsync(
@@ -253,7 +236,7 @@ public sealed class OrganizationManagementTests
     public async Task With_required_confirmation_an_unconfirmed_account_is_answered_as_an_unknown_address()
     {
         await using var host = await StartAsync(Roles(withRequiredConfirmation: true));
-        var owner = await ConfirmedSignInAsync(host, "owner@example.test");
+        var owner = await host.ConfirmedSignInAsync("owner@example.test");
         var organization = await host.CreateOrganizationAsync(owner, "Team");
         var members = AdminActions.Members(organization.Id);
         await host.RegisterAsync("unproved@example.test");
@@ -352,14 +335,6 @@ public sealed class OrganizationManagementTests
             "demote each other" => host.PostAsync(members, new AddOrganizationMemberRequest(target.Email, []), actor.AccessToken),
             _ => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(target.UserId, ownerRoleId, organizationId), admin.AccessToken),
         };
-    }
-
-    private static async Task<TestSession> ConfirmedSignInAsync(IdentityTestHost host, string email)
-    {
-        await host.RegisterAsync(email);
-        var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token, Password));
-        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
-        return await host.SignInAsync(email, register: false);
     }
 
     private static async Task<RoleSummary> OwnerRoleAsync(IdentityTestHost host, TestSession admin) =>

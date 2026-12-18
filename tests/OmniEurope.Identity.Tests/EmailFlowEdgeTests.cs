@@ -1,10 +1,3 @@
-using System.Net;
-using Microsoft.EntityFrameworkCore;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 /// <summary>Reset and confirmation edges: empty bodies, malformed addresses and two confirmations of the same link at once.</summary>
@@ -23,9 +16,7 @@ public sealed class EmailFlowEdgeTests
 
         var response = await host.PostJsonAsync(route, body);
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(sentBefore, host.Email.Sent.Count);
+        await host.AssertAcceptedSilentlyAsync(response, sentBefore);
     }
 
     [Fact]

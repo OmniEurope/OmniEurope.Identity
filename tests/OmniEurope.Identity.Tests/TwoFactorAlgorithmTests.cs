@@ -1,5 +1,4 @@
 using System.Text;
-using OmniEurope.Identity.Internal;
 
 namespace OmniEurope.Identity.Tests;
 

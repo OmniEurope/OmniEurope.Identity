@@ -1,22 +1,11 @@
-using System.Net;
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
 public sealed class AdminUsersPageTests : BunitContext
 {
-    private static readonly DateTimeOffset Created = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-
     private static readonly UserSummary Ada =
         new(Guid.NewGuid(), "ada@example.test", "Ada", EmailConfirmed: false, IsDisabled: true, IsAdministrator: true, TwoFactorEnabled: true, Created, null);
-
-    private static readonly UserSummary Bob =
-        new(Guid.NewGuid(), "bob@example.test", "Bob", EmailConfirmed: true, IsDisabled: false, IsAdministrator: false, TwoFactorEnabled: false, Created, null);
-
-    private static readonly RoleSummary Reader = new(Guid.NewGuid(), "Reader", ["notes.read"]);
 
     [Fact]
     public void Each_user_shows_every_part_of_its_state()
@@ -54,7 +43,7 @@ public sealed class AdminUsersPageTests : BunitContext
 
         page.FindAll("button").Single(button => button.TextContent == "Take the role away").Click();
 
-        page.WaitForAssertion(() => Assert.Equal("An organization keeps at least one owner.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "An organization keeps at least one owner.");
         Assert.Empty(page.FindAll("[role=status]"));
         Assert.Equal(HttpMethod.Delete, Assert.Single(server.Requests, request => request.Path.EndsWith("/admin/role-assignments", StringComparison.Ordinal)).Method);
     }
@@ -79,9 +68,7 @@ public sealed class AdminUsersPageTests : BunitContext
             "/api/identity/admin/role-assignments" => errorCode is null ? new HttpResponseMessage(assignment) : FakeIdentityServer.Problem(assignment, errorCode),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         }));
-        Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
-        Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
+        PageServer.Attach(this, server);
         return server;
     }
 }

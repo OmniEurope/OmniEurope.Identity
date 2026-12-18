@@ -1,9 +1,6 @@
-using System.Collections.Concurrent;
-using System.Net;
-using System.Text.Json;
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
+using System.Collections.Concurrent;
+using System.Text.Json;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -32,9 +29,7 @@ internal sealed class AdminPageServer
             Queries.Enqueue($"{request.Method.Method} {path[Prefix.Length..]}{request.RequestUri.Query}");
             return _route(request.Method, path[Prefix.Length..], request);
         });
-        context.Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        context.Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => Server);
-        context.Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => Server);
+        PageServer.Attach(context, Server);
     }
 
     public FakeIdentityServer Server { get; }

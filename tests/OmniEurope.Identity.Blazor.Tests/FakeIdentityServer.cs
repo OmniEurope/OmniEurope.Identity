@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 
@@ -16,6 +15,9 @@ internal sealed class FakeIdentityServer : HttpMessageHandler
     public ConcurrentQueue<RecordedRequest> Requests { get; } = new();
 
     public int CountFor(string pathEnd) => Requests.Count(request => request.Path.EndsWith(pathEnd, StringComparison.Ordinal));
+
+    /// <summary>Asserts how many session renewals reached the server.</summary>
+    public void AssertRefreshes(int expected) => Assert.Equal(expected, CountFor("/session/refresh"));
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

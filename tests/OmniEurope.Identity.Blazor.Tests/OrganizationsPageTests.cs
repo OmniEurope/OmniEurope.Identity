@@ -1,11 +1,7 @@
-using System.Net;
-using AngleSharp.Dom;
 using Bunit;
+using AngleSharp.Dom;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -50,8 +46,7 @@ public sealed class OrganizationsPageTests : BunitContext
     {
         var server = Serve();
         var current = Services.GetRequiredService<CurrentOrganization>();
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
         await Button(Row(page, "Globex"), "Work in it").ClickAsync(new MouseEventArgs());
 
@@ -61,7 +56,7 @@ public sealed class OrganizationsPageTests : BunitContext
         Assert.False(Row(page, "Acme").HasAttribute("aria-current"));
         Assert.False(Button(Row(page, "Acme"), "Work in it").HasAttribute("disabled"));
 
-        await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
+        await OpenMembersOfAcmeAsync(page);
 
         page.WaitForAssertion(() => Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme))));
         Assert.Equal(Globex.OrganizationId.ToString(), server.On(HttpMethod.Get, MembersRoute(Acme))[0].Organization);
@@ -72,10 +67,9 @@ public sealed class OrganizationsPageTests : BunitContext
     {
         _members.Add(Bob);
         Serve();
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
+        await OpenMembersOfAcmeAsync(page);
 
         page.WaitForAssertion(() => Assert.Equal("Members of Acme", page.Find("#oe-identity-members").TextContent));
         var members = page.FindAll("li").Select(item => string.Join(' ', item.TextContent.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))).ToList();
@@ -86,12 +80,11 @@ public sealed class OrganizationsPageTests : BunitContext
     public async Task Members_the_server_refuses_to_show_give_the_reason_and_no_member_section()
     {
         Serve(members: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
-        await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
+        await OpenMembersOfAcmeAsync(page);
 
-        page.WaitForAssertion(() => Assert.Equal("You do not have access to this action.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "You do not have access to this action.");
         Assert.Empty(page.FindAll("#oe-identity-members"));
         Assert.Empty(page.FindAll("#oe-identity-member-email"));
     }
@@ -123,7 +116,7 @@ public sealed class OrganizationsPageTests : BunitContext
         await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "nobody@example.test" });
         await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("This item does not exist or is not visible to you.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This item does not exist or is not visible to you.");
         Assert.Equal("nobody@example.test", page.Find("#oe-identity-member-email").GetAttribute("value"));
         Assert.Single(page.FindAll("li"));
         Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme)));
@@ -152,7 +145,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
         await Button(page.Find("li"), "Remove").ClickAsync(new MouseEventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("An organization keeps at least one owner.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "An organization keeps at least one owner.");
         Assert.Single(page.FindAll("li"));
         Assert.Single(server.On(HttpMethod.Delete, MemberRoute(Acme, Ada)));
         Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme)));
@@ -201,13 +194,12 @@ public sealed class OrganizationsPageTests : BunitContext
     public async Task A_refused_creation_shows_the_reason_and_keeps_the_name()
     {
         var server = Serve(create: () => FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
         await page.Find("#oe-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "?" });
         await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("A field is missing or malformed.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "A field is missing or malformed.");
         Assert.Equal("?", page.Find("#oe-identity-organization-name").GetAttribute("value"));
         Assert.Equal(1, server.Count($"GET {IdentityRoutes.Organizations}"));
     }
@@ -217,13 +209,12 @@ public sealed class OrganizationsPageTests : BunitContext
     {
         var lists = 0;
         Serve(list: () => ++lists == 1 ? null : FakeIdentityServer.Problem(HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests));
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderLoaded();
 
         await page.Find("#oe-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "Initech" });
         await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("Too many requests. Wait a moment and try again.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "Too many requests. Wait a moment and try again.");
         Assert.Equal(["Acme", "Globex"], page.FindAll("tbody tr").Select(row => row.Children[0].TextContent));
     }
 
@@ -233,25 +224,28 @@ public sealed class OrganizationsPageTests : BunitContext
         Serve(list: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.FeatureDisabled));
         var page = Render<Organizations>();
 
-        page.WaitForAssertion(() => Assert.Equal("This feature is turned off.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This feature is turned off.");
         Assert.Empty(page.FindAll("table"));
         Assert.DoesNotContain(page.FindAll("p"), paragraph => paragraph.TextContent == "You belong to no organization yet.");
     }
 
-    private async Task<IRenderedComponent<Organizations>> OpenMembersOfAcme()
+    private IRenderedComponent<Organizations> RenderLoaded()
     {
         var page = Render<Organizations>();
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
-        page.WaitForElement("#oe-identity-member-email");
         return page;
     }
 
-    private static IElement Row(IRenderedComponent<Organizations> page, string name) =>
-        page.FindAll("tbody tr").Single(row => row.Children[0].TextContent == name);
+    private static Task OpenMembersOfAcmeAsync(IRenderedComponent<Organizations> page) =>
+        Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
 
-    private static IElement Button(IElement scope, string text) =>
-        scope.QuerySelectorAll("button").Single(button => button.TextContent == text);
+    private async Task<IRenderedComponent<Organizations>> OpenMembersOfAcme()
+    {
+        var page = RenderLoaded();
+        await OpenMembersOfAcmeAsync(page);
+        page.WaitForElement("#oe-identity-member-email");
+        return page;
+    }
 
     private static string MembersRoute(OrganizationMembership organization) =>
         IdentityRoutes.OrganizationMembers.Replace("{organizationId}", organization.OrganizationId.ToString(), StringComparison.Ordinal);

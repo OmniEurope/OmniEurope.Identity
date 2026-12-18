@@ -1,6 +1,5 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
 using OmniEurope.Identity.Blazor.Components;
 
 namespace OmniEurope.Identity.Blazor.Tests;

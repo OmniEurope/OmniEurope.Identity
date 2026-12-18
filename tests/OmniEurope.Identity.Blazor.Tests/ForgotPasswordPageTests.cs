@@ -1,7 +1,4 @@
-using System.Net;
 using Bunit;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -36,7 +33,7 @@ public sealed class ForgotPasswordPageTests : BunitContext
         page.Find("#oe-identity-email").Change("ada@example.test");
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Assert.Equal("Too many requests. Wait a moment and try again.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "Too many requests. Wait a moment and try again.");
         Assert.NotNull(page.Find("form"));
         BusyButton.AssertIdle(page.Find("button"));
         Assert.Empty(page.FindAll("[role=status]"));

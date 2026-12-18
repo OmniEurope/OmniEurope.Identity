@@ -1,8 +1,3 @@
-using System.Net;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
-
 namespace OmniEurope.Identity.Tests;
 
 public sealed class OrganizationIsolationTests
@@ -14,12 +9,7 @@ public sealed class OrganizationIsolationTests
     {
         await using var host = await StartAsync(Organizations(IdentityAuthorizationMode.Roles));
         var admin = await host.SignInAdministratorAsync();
-        var alice = await host.SignInAsync("alice@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var orgA = await host.CreateOrganizationAsync(alice, "Org A");
-        var orgB = await host.CreateOrganizationAsync(bob, "Org B");
-        await host.AddProjectAsync(orgA.Id, "alpha-1");
-        await host.AddProjectAsync(orgB.Id, "beta-1");
+        var (alice, bob, orgA, orgB) = await SetUpTwoOrganizationsAsync(host);
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
         await host.AssignAsync(admin, alice.UserId, reader.Id, orgA.Id);
 
@@ -55,12 +45,7 @@ public sealed class OrganizationIsolationTests
     public async Task None_mode_with_organizations_still_refuses_a_non_member()
     {
         await using var host = await StartAsync(Organizations(IdentityAuthorizationMode.None));
-        var alice = await host.SignInAsync("alice@example.test");
-        var bob = await host.SignInAsync("bob@example.test");
-        var orgA = await host.CreateOrganizationAsync(alice, "Org A");
-        var orgB = await host.CreateOrganizationAsync(bob, "Org B");
-        await host.AddProjectAsync(orgA.Id, "alpha-1");
-        await host.AddProjectAsync(orgB.Id, "beta-1");
+        var (alice, bob, orgA, orgB) = await SetUpTwoOrganizationsAsync(host);
 
         var inA = await ReadAsync<List<string>>(await host.GetAsync(OrgProjects, alice.AccessToken, orgA.Id));
         var intoB = await host.GetAsync(OrgProjects, alice.AccessToken, orgB.Id);
@@ -109,6 +94,18 @@ public sealed class OrganizationIsolationTests
         var current = await ReadAsync<string>(await host.GetAsync("/app/current-organization", alice.AccessToken, Guid.NewGuid()));
 
         Assert.Equal("none", current);
+    }
+
+    /// <summary>Alice owns Org A with the project alpha-1, Bob owns Org B with the project beta-1.</summary>
+    private static async Task<(TestSession Alice, TestSession Bob, OrganizationSummary OrgA, OrganizationSummary OrgB)> SetUpTwoOrganizationsAsync(IdentityTestHost host)
+    {
+        var alice = await host.SignInAsync("alice@example.test");
+        var bob = await host.SignInAsync("bob@example.test");
+        var orgA = await host.CreateOrganizationAsync(alice, "Org A");
+        var orgB = await host.CreateOrganizationAsync(bob, "Org B");
+        await host.AddProjectAsync(orgA.Id, "alpha-1");
+        await host.AddProjectAsync(orgB.Id, "beta-1");
+        return (alice, bob, orgA, orgB);
     }
 
     private static HostSettings Organizations(IdentityAuthorizationMode mode) => new()

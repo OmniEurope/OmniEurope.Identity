@@ -1,7 +1,4 @@
-using System.Net;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -63,8 +60,8 @@ public sealed class IdentityTransportEdgeTests
     [Fact]
     public async Task Resending_the_confirmation_posts_the_address_without_the_session_guard()
     {
-        var server = new FakeIdentityServer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var harness = new ClientHarness(server);
+        using var harness = ClientHarness.Replying(HttpStatusCode.NoContent);
+        var server = harness.Server;
 
         var result = await Api(harness).ResendConfirmationAsync(new ResendConfirmationRequest("ada@example.test"), TestContext.Current.CancellationToken);
 
@@ -105,5 +102,5 @@ public sealed class IdentityTransportEdgeTests
     }
 
     private static IdentityApiClient Api(ClientHarness harness) =>
-        harness.Services.CreateScope().ServiceProvider.GetRequiredService<IdentityApiClient>();
+        harness.NewApiClient();
 }

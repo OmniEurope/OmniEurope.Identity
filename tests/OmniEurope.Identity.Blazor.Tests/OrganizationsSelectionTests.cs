@@ -1,8 +1,4 @@
-using System.Net;
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -86,7 +82,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         RemoveFrom(page, Atelier, "Ada");
 
-        page.WaitForAssertion(() => Assert.Equal("An organization keeps at least one owner.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "An organization keeps at least one owner.");
         Assert.Equal(Atelier.OrganizationId, Services.GetRequiredService<CurrentOrganization>().Id);
         Assert.Equal(2, page.FindAll("#oe-identity-members + ul li").Count);
         Assert.Equal(2, page.FindAll("tbody tr").Count);
@@ -133,9 +129,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
     {
         var token = TestTokens.For(Me.ToString(), "Ada", "ada@example.test");
         var server = new FakeIdentityServer((request, _) => Task.FromResult(Answer(request)));
-        Services.AddOmniIdentityClient(options => options.ApiBaseAddress = ClientHarness.Api);
-        Services.AddHttpClient(IdentityHttpClients.Session).ConfigurePrimaryHttpMessageHandler(() => server);
-        Services.AddHttpClient(IdentityHttpClients.Authorized).ConfigurePrimaryHttpMessageHandler(() => server);
+        PageServer.Attach(this, server);
         return server;
 
         HttpResponseMessage Answer(HttpRequestMessage request)

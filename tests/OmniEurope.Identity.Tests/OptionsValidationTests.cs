@@ -1,9 +1,5 @@
-using System.Net;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 

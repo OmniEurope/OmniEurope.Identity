@@ -1,9 +1,5 @@
-using System.Net;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
-using OmniEurope.Identity.Blazor.Pages;
-using OmniEurope.Identity.Contracts;
 
 namespace OmniEurope.Identity.Blazor.Tests;
 
@@ -23,10 +19,10 @@ public sealed class ConfirmEmailPageErrorTests : BunitContext
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         confirmed.SetResult(FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken));
 
-        page.WaitForAssertion(() => Assert.Equal("This link is wrong, already used or expired.", page.Find("[role=alert]").TextContent));
+        AssertAlert(page, "This link is wrong, already used or expired.");
         Assert.Empty(page.FindAll($"a[href='{IdentityPagePaths.ForgotPassword}']"));
         Assert.NotNull(page.Find("form"));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-password").GetAttribute("value") ?? string.Empty);
+        AssertEmptyField(page, "#oe-identity-password");
         BusyButton.AssertIdle(page.Find("button"));
     }
 }

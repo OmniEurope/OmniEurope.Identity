@@ -1,14 +1,6 @@
-using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using OmniEurope.Identity.Contracts;
-using OmniEurope.Identity.Data;
-using OmniEurope.Identity.Internal;
-using OmniEurope.Identity.Tests.Infrastructure;
-using static OmniEurope.Identity.Tests.Infrastructure.IdentityTestHost;
 
 namespace OmniEurope.Identity.Tests;
 
@@ -113,7 +105,7 @@ public sealed class TwoFactorTests
     public async Task Sign_in_asks_for_the_code_and_refuses_a_wrong_one_and_a_replayed_step()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "login@example.test");
+        var (_, setup, _) = await EnableAsync(host, "login@example.test");
 
         var step = await host.LoginAsync("login@example.test");
         var challenge = await ReadAsync<LoginResult>(step);
@@ -141,7 +133,7 @@ public sealed class TwoFactorTests
     public async Task The_same_code_cannot_open_a_second_session()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "twice@example.test");
+        var (_, setup, _) = await EnableAsync(host, "twice@example.test");
         host.Time.Advance(TimeSpan.FromSeconds(30));
         var code = CodeNow(host, setup);
 
@@ -156,7 +148,7 @@ public sealed class TwoFactorTests
     public async Task A_recovery_code_works_once()
     {
         await using var host = await StartAsync();
-        var (_, codes) = await EnableAsync(host, "recovery@example.test");
+        var (_, _, codes) = await EnableAsync(host, "recovery@example.test");
 
         var first = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(await ChallengeAsync(host, "recovery@example.test"), codes[3].ToLowerInvariant()));
         var second = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(await ChallengeAsync(host, "recovery@example.test"), codes[3]));
@@ -170,7 +162,7 @@ public sealed class TwoFactorTests
     public async Task The_challenge_token_expires()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "slow@example.test");
+        var (_, setup, _) = await EnableAsync(host, "slow@example.test");
         var challenge = await ChallengeAsync(host, "slow@example.test");
 
         host.Time.Advance(TimeSpan.FromMinutes(6));
@@ -183,7 +175,7 @@ public sealed class TwoFactorTests
     public async Task A_sign_in_started_before_a_password_change_cannot_finish_after_it()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "changed@example.test");
+        var (_, setup, _) = await EnableAsync(host, "changed@example.test");
         var owner = await SignInWithCodeAsync(host, "changed@example.test", setup);
         // Someone who knows the old password passed the first step and waits for a code.
         var pending = await ChallengeAsync(host, "changed@example.test");
@@ -201,7 +193,7 @@ public sealed class TwoFactorTests
     public async Task A_sign_in_started_before_a_password_reset_cannot_finish_after_it()
     {
         await using var host = await StartAsync(new HostSettings { WithEmailSender = true, Identity = o => o.Email.ConfirmationMode = EmailConfirmationMode.Optional });
-        var (setup, _) = await EnableAsync(host, "reset2fa@example.test");
+        var (_, setup, _) = await EnableAsync(host, "reset2fa@example.test");
         var pending = await ChallengeAsync(host, "reset2fa@example.test");
 
         await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest("reset2fa@example.test"));
@@ -219,7 +211,7 @@ public sealed class TwoFactorTests
     public async Task Wrong_codes_count_toward_the_lockout()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "brute@example.test");
+        var (_, setup, _) = await EnableAsync(host, "brute@example.test");
         var challenge = await ChallengeAsync(host, "brute@example.test");
 
         for (var attempt = 0; attempt < 5; attempt++)
@@ -237,7 +229,7 @@ public sealed class TwoFactorTests
     public async Task Recovery_codes_are_stored_with_a_keyed_hash_and_an_encrypted_key()
     {
         await using var host = await StartAsync();
-        var (_, codes) = await EnableAsync(host, "keyed@example.test");
+        var (_, _, codes) = await EnableAsync(host, "keyed@example.test");
 
         var user = await host.WithDbAsync(db => db.Set<OmniUser>().SingleAsync(TestContext.Current.CancellationToken));
         var hashes = await host.WithDbAsync(db => db.Set<OmniRecoveryCode>().Select(code => code.CodeHash).ToListAsync(TestContext.Current.CancellationToken));
@@ -252,7 +244,7 @@ public sealed class TwoFactorTests
     public async Task An_administrator_turns_off_the_authenticator_of_a_user_and_closes_the_user_sessions()
     {
         await using var host = await StartAsync();
-        var (setup, codes) = await EnableAsync(host, "lost@example.test");
+        var (_, setup, codes) = await EnableAsync(host, "lost@example.test");
         var session = await SignInWithCodeAsync(host, "lost@example.test", setup);
         var admin = await host.SignInAdministratorAsync();
         var userId = await UserIdAsync(host, "lost@example.test");
@@ -299,7 +291,7 @@ public sealed class TwoFactorTests
     public async Task Disabling_needs_the_password()
     {
         await using var host = await StartAsync();
-        var (setup, _) = await EnableAsync(host, "off@example.test");
+        var (_, setup, _) = await EnableAsync(host, "off@example.test");
         var session = await SignInWithCodeAsync(host, "off@example.test", setup);
 
         var wrong = await host.PostAsync(IdentityRoutes.TwoFactorDisable, new TwoFactorDisableRequest("not-the-password"), session);
@@ -318,7 +310,7 @@ public sealed class TwoFactorTests
     {
         var logs = new CapturingLoggerProvider();
         await using var host = await StartAsync(new HostSettings { Services = services => services.AddSingleton<ILoggerProvider>(logs) });
-        var (setup, codes) = await EnableAsync(host, "rotated@example.test");
+        var (_, setup, codes) = await EnableAsync(host, "rotated@example.test");
         var sharedKey = setup.SharedKey.Replace(" ", string.Empty, StringComparison.Ordinal);
 
         // Protected by a key ring the host does not hold, as after a lost or replaced key ring.
@@ -343,22 +335,6 @@ public sealed class TwoFactorTests
             || entry.Message.Contains(code, StringComparison.Ordinal) || entry.Message.Contains(foreign, StringComparison.Ordinal));
     }
 
-    private static async Task<(TwoFactorSetupResponse Setup, IReadOnlyList<string> Codes)> EnableAsync(IdentityTestHost host, string email)
-    {
-        var session = await host.SignInAsync(email);
-        var setup = await ReadAsync<TwoFactorSetupResponse>(await host.PostAsync(IdentityRoutes.TwoFactorSetup, null, session.AccessToken));
-        var codes = await ReadAsync<RecoveryCodesResponse>(
-            await host.PostAsync(IdentityRoutes.TwoFactorEnable, new TwoFactorEnableRequest(CodeNow(host, setup), Password), session.AccessToken));
-        return (setup, codes.Codes);
-    }
-
-    private static async Task<string> ChallengeAsync(IdentityTestHost host, string email)
-    {
-        var challenge = await ReadAsync<LoginResult>(await host.LoginAsync(email));
-        Assert.True(challenge.RequiresTwoFactor);
-        return challenge.TwoFactorToken!;
-    }
-
     private static async Task<string> SignInWithCodeAsync(IdentityTestHost host, string email, TwoFactorSetupResponse setup)
     {
         host.Time.Advance(TimeSpan.FromSeconds(30));
@@ -372,7 +348,4 @@ public sealed class TwoFactorTests
     private static string UserTwoFactor(Guid userId) => IdentityRoutes.UserTwoFactor.Replace("{userId}", userId.ToString(), StringComparison.Ordinal);
 
     private static byte[] Secret(TwoFactorSetupResponse setup) => Base32.Decode(setup.SharedKey);
-
-    private static string CodeNow(IdentityTestHost host, TwoFactorSetupResponse setup) =>
-        TotpAlgorithm.Compute(Secret(setup), TotpAlgorithm.StepAt(host.Time.GetUtcNow()));
 }
