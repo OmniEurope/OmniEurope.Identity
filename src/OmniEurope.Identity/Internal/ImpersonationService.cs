@@ -44,19 +44,15 @@ internal sealed class ImpersonationService(
             return IdentityErrors.Validation($"Name the user and give a reason of at most {StartImpersonationRequest.MaximumReasonLength} characters.");
         }
 
-        var target = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.UserId, cancellationToken).ConfigureAwait(false);
-        if (target is null)
+        // The policy reads the target and answers an unknown id too, so that an organization manager cannot tell it from an account
+        // outside its organization.
+        var target = await policy.CheckAsync(actorId, request.UserId, request.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (target.Error is not null)
         {
-            return IdentityErrors.NotFound("No such user.");
+            return target.Error;
         }
 
-        var refused = await policy.CheckAsync(actorId, target, request.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
-        {
-            return refused;
-        }
-
-        var start = new Start(actorId, sessionId, target, request.OrganizationId, reason, Truncate(ipAddress), administrator);
+        var start = new Start(actorId, sessionId, target.Value!, request.OrganizationId, reason, Truncate(ipAddress), administrator);
         return await db.SerializedForSessionAsync(sessionId, token => OpenAsync(start, token), cancellationToken).ConfigureAwait(false);
     }
 

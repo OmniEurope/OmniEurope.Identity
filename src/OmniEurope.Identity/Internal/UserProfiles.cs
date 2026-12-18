@@ -30,16 +30,11 @@ internal sealed class UserProfiles(IdentityDb db, IIdentityAuthorization authori
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var roles = await RoleNamesAsync(db.UserRoles.Where(role => role.UserId == userId && role.OrganizationId != null), cancellationToken).ConfigureAwait(false);
         var administrator = await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false);
-        var memberships = new List<OrganizationMembership>(organizations.Count);
-        foreach (var organization in organizations)
+        var managed = await rights.ManagedOrganizationsAsync(userId, cancellationToken).ConfigureAwait(false);
+        return [.. organizations.Select(organization => new OrganizationMembership(organization.Id, organization.Name, organization.Slug, NamesIn(roles, organization.Id, userId))
         {
-            memberships.Add(new OrganizationMembership(organization.Id, organization.Name, organization.Slug, NamesIn(roles, organization.Id, userId))
-            {
-                Manages = administrator || await rights.ManagesAsync(userId, organization.Id, cancellationToken).ConfigureAwait(false),
-            });
-        }
-
-        return memberships;
+            Manages = administrator || managed.Contains(organization.Id),
+        })];
     }
 
     public async Task<IReadOnlyList<OrganizationMemberSummary>> MembersAsync(Guid organizationId, CancellationToken cancellationToken)

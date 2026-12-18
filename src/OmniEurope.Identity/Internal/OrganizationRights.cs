@@ -23,20 +23,29 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
         await ManagesAsync(userId, organizationId, await HoldsOwnerRoleAsync(userId, organizationId, cancellationToken).ConfigureAwait(false), cancellationToken)
             .ConfigureAwait(false);
 
-    /// <summary>True when the user manages at least one of the organizations it belongs to.</summary>
-    public async Task<bool> ManagesAnyAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>True when the user manages at least one of the organizations it belongs to. Organizations are on.</summary>
+    public Task<bool> ManagesAnyAsync(Guid userId, CancellationToken cancellationToken) => Managed(userId).AnyAsync(cancellationToken);
+
+    /// <summary>The organizations, among those the user belongs to, that it manages, read in one query. Organizations are on.</summary>
+    public async Task<HashSet<Guid>> ManagedOrganizationsAsync(Guid userId, CancellationToken cancellationToken) =>
+        [.. await Managed(userId).ToListAsync(cancellationToken).ConfigureAwait(false)];
+
+    // The grouped form of ManagesAsync over every membership of the user, with organizations on: the owner role in mode None; otherwise
+    // the manage permission through the roles held in that organization, or every organization for an administrator, and nothing for a
+    // disabled account, as IIdentityAuthorization.HasPermissionAsync decides it.
+    private IQueryable<Guid> Managed(Guid userId)
     {
-        var organizations = await db.Members.AsNoTracking().Where(member => member.UserId == userId).Select(member => member.OrganizationId)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var organizationId in organizations)
+        var memberships = db.Members.AsNoTracking().Where(member => member.UserId == userId).Select(member => member.OrganizationId);
+        if (options.Value.AuthorizationMode == IdentityAuthorizationMode.None)
         {
-            if (await ManagesAsync(userId, organizationId, cancellationToken).ConfigureAwait(false))
-            {
-                return true;
-            }
+            return memberships.Where(organizationId => db.UserRoles.Any(assignment => assignment.UserId == userId && assignment.OrganizationId == organizationId
+                && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole)));
         }
 
-        return false;
+        var active = db.Users.AsNoTracking().Where(user => user.Id == userId && !user.IsDisabled);
+        return memberships.Where(organizationId => active.Any(user => user.IsAdministrator)
+            || (active.Any() && db.UserRoles.Any(assignment => assignment.UserId == userId && assignment.OrganizationId == organizationId
+                && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.ManageOrganization))));
     }
 
     public Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>

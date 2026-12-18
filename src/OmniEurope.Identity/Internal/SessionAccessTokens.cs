@@ -12,7 +12,7 @@ namespace OmniEurope.Identity.Internal;
 /// (<see cref="ImpersonationEndReasons.Disabled"/>).
 /// </summary>
 internal sealed class SessionAccessTokens(
-    IdentityDb db, AccessTokenIssuer issuer, ImpersonationPolicy policy, ImpersonationLog log, IOptions<OmniIdentityOptions> options)
+    AccessTokenIssuer issuer, ImpersonationPolicy policy, ImpersonationLog log, IOptions<OmniIdentityOptions> options)
 {
     public async Task<(string Token, DateTimeOffset ExpiresAt)> IssueAsync(OmniUser sessionUser, Guid sessionId, CancellationToken cancellationToken)
     {
@@ -29,8 +29,7 @@ internal sealed class SessionAccessTokens(
             return issuer.Issue(sessionUser, sessionId);
         }
 
-        var target = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == running.TargetUserId, cancellationToken).ConfigureAwait(false);
-        if (target is not null && await policy.CheckAsync(sessionUser.Id, target, running.OrganizationId, cancellationToken).ConfigureAwait(false) is null)
+        if ((await policy.CheckAsync(sessionUser.Id, running.TargetUserId, running.OrganizationId, cancellationToken).ConfigureAwait(false)).Value is { } target)
         {
             return issuer.Issue(target, sessionId, new ImpersonationGrant(running.Id, sessionUser));
         }

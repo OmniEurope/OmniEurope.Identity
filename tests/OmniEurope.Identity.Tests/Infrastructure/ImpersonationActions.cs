@@ -54,6 +54,11 @@ public static class ImpersonationActions
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>Disables an account directly in the database, leaving its sessions alone.</summary>
+    public static Task<int> SetDisabledAsync(this IdentityTestHost host, Guid userId) =>
+        host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsDisabled, true), TestContext.Current.CancellationToken));
+
     /// <summary>The owner role the host created at startup.</summary>
     public static Task<Guid> OwnerRoleIdAsync(this IdentityTestHost host) =>
         host.WithDbAsync(db => db.Set<OmniRole>().Where(role => role.IsOwnerRole).Select(role => role.Id).SingleAsync(TestContext.Current.CancellationToken));

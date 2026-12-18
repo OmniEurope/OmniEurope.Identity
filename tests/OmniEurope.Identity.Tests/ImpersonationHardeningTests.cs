@@ -62,10 +62,83 @@ public sealed class ImpersonationHardeningTests
             }
         }
 
-        // An actor allowed to view as someone still gets the precise answer.
+        // A manager gets past this refusal: inside its organization it learns that nobody of that id is a member, elsewhere it is refused.
         await AssertProblemAsync(await host.StartImpersonationAsync(owner, Guid.NewGuid(), team.Id), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, Guid.NewGuid()), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
+        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, Guid.NewGuid()), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, team.Id, reason: " "), HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+        Assert.Empty(await host.AuditRowsAsync());
+    }
+
+    [Fact]
+    public async Task A_self_created_manager_learns_nothing_about_accounts_outside_its_organization()
+    {
+        await using var host = await StartAsync(Settings());
+        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
+        var disabled = await host.SignInAsync("disabled@example.test");
+        await host.SetDisabledAsync(disabled.UserId);
+
+        // Any user may create an organization by default: mallory creates one and manages it, without any other member.
+        var mallory = await host.SignInAsync("mallory@example.test");
+        var own = await host.CreateOrganizationAsync(mallory, "Own");
+        Guid[] targets = [Guid.NewGuid(), admin.UserId, bob.UserId, owner.UserId, disabled.UserId];
+
+        async Task<string[]> AnswersAsync(Guid? organizationId)
+        {
+            var answers = new List<string>();
+            foreach (var target in targets)
+            {
+                var response = await host.StartImpersonationAsync(mallory, target, organizationId);
+                answers.Add($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
+            }
+
+            return [.. answers];
+        }
+
+        // In its own organization: an unknown id, an administrator, a user and a disabled account outside it all read as one non-member.
+        var inOwn = await AnswersAsync(own.Id);
+        Assert.Single(inOwn.Distinct(StringComparer.Ordinal));
+        Assert.Equal("No such member.", await AssertProblemAsync(await host.StartImpersonationAsync(mallory, Guid.NewGuid(), own.Id), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
+
+        // In an organization it does not manage, an unknown one, or none at all: one refusal, whoever is named.
+        string[] elsewhere = [.. await AnswersAsync(team.Id), .. await AnswersAsync(Guid.NewGuid()), .. await AnswersAsync(null)];
+        Assert.Single(elsewhere.Distinct(StringComparer.Ordinal));
+        Assert.Equal("You may not do this.", await AssertProblemAsync(await host.StartImpersonationAsync(mallory, bob.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
+        Assert.Empty(await host.AuditRowsAsync());
+    }
+
+    [Fact]
+    public async Task A_manager_gets_one_refusal_for_a_member_it_may_not_view_as_whatever_the_reason()
+    {
+        await using var host = await StartAsync(Settings());
+        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
+        var carol = await host.SignInAsync("carol@example.test");
+        var other = await host.CreateOrganizationAsync(carol, "Other");
+        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        await host.AddMemberAsync(owner, team.Id, admin.Email);
+        await host.AddMemberAsync(owner, team.Id, carol.Email);
+        await host.SetDisabledAsync(bob.UserId);
+
+        // An administrator, a disabled account and a member who also belongs to an organization the manager does not manage: the member
+        // listing shows none of these facts to the manager, so the refusals do not either.
+        HttpResponseMessage[] refused =
+        [
+            await host.StartImpersonationAsync(owner, admin.UserId, team.Id),
+            await host.StartImpersonationAsync(owner, bob.UserId, team.Id),
+            await host.StartImpersonationAsync(owner, carol.UserId, team.Id),
+        ];
+
+        foreach (var response in refused)
+        {
+            Assert.Equal("You may not do this.", await AssertProblemAsync(response, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
+        }
+
+        // Its own account is the one it already knows.
+        await AssertProblemAsync(await host.StartImpersonationAsync(owner, owner.UserId, team.Id), HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+
+        // An administrator keeps the precise answers.
+        Assert.Equal("The account is disabled.", await AssertProblemAsync(await host.StartImpersonationAsync(admin, bob.UserId, team.Id), HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
+        Assert.Equal("No such organization.", await AssertProblemAsync(await host.StartImpersonationAsync(admin, carol.UserId, Guid.NewGuid()), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
+        Assert.Equal("No such user.", await AssertProblemAsync(await host.StartImpersonationAsync(admin, Guid.NewGuid(), other.Id), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
         Assert.Empty(await host.AuditRowsAsync());
     }
 
@@ -167,6 +240,45 @@ public sealed class ImpersonationHardeningTests
 
         Assert.True(Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, bob.AccessToken))).Manages);
         Assert.False(Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, carol.AccessToken))).Manages);
+    }
+
+    [Theory]
+    [InlineData(IdentityAuthorizationMode.None)]
+    [InlineData(IdentityAuthorizationMode.Roles)]
+    [InlineData(IdentityAuthorizationMode.ResourcePermissions)]
+    public async Task The_organizations_read_at_once_are_those_the_check_per_organization_says_the_user_manages(IdentityAuthorizationMode mode)
+    {
+        await using var host = await StartAsync(Settings(mode));
+        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
+        var carol = await host.SignInAsync("carol@example.test");
+        var dave = await host.SignInAsync("dave@example.test");
+        var other = await host.CreateOrganizationAsync(carol, "Other");
+        Guid[] manager = mode == IdentityAuthorizationMode.None ? [] : [(await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization)).Id];
+        await host.AddMemberAsync(owner, team.Id, bob.Email, manager);
+        await host.AddMemberAsync(owner, team.Id, dave.Email, manager);
+        await host.AddMemberAsync(owner, team.Id, admin.Email);
+        await host.AddMemberAsync(owner, team.Id, carol.Email);
+        await host.AddMemberAsync(carol, other.Id, owner.Email);
+        await host.SetDisabledAsync(dave.UserId);
+
+        foreach (var user in new[] { admin, owner, bob, carol, dave })
+        {
+            var expected = new HashSet<Guid>();
+            // Among the organizations the user belongs to: an administrator holds every permission, in organizations it is not part of too.
+            foreach (var organizationId in new[] { team.Id, other.Id })
+            {
+                if (await host.WithServiceAsync<IIdentityAuthorization, bool>(authorization => authorization.IsMemberAsync(user.UserId, organizationId, TestContext.Current.CancellationToken))
+                    && await host.WithServiceAsync<OrganizationRights, bool>(rights => rights.ManagesAsync(user.UserId, organizationId, TestContext.Current.CancellationToken)))
+                {
+                    expected.Add(organizationId);
+                }
+            }
+
+            var grouped = await host.WithServiceAsync<OrganizationRights, HashSet<Guid>>(rights => rights.ManagedOrganizationsAsync(user.UserId, TestContext.Current.CancellationToken));
+            var any = await host.WithServiceAsync<OrganizationRights, bool>(rights => rights.ManagesAnyAsync(user.UserId, TestContext.Current.CancellationToken));
+            Assert.True(expected.SetEquals(grouped), $"{user.Email} in {mode}");
+            Assert.Equal(expected.Count > 0, any);
+        }
     }
 
     private static HostSettings WithRemoteAddress(HostSettings settings, string address) => new()
