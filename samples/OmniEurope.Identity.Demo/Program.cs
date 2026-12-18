@@ -28,6 +28,7 @@ builder.Services.AddOmniIdentity<DemoDbContext>(options =>
     options.AuthorizationMode = Enum.Parse<IdentityAuthorizationMode>(demo["AuthorizationMode"] ?? nameof(IdentityAuthorizationMode.Roles));
     options.Organizations.Enabled = demo.GetValue("Organizations", true);
     options.Permissions.Declare(DemoPermissions.Read, DemoPermissions.Write);
+    options.Impersonation.Enabled = demo.GetValue("Impersonation", true);
     options.BootstrapAdministrators.Add(demo["Administrator"] ?? "admin@demo.test");
 });
 

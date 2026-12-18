@@ -1,6 +1,7 @@
 @page "/admin/users"
 @attribute [Authorize(Policy = IdentityClientPolicies.Administrator)]
 @inject IdentityAdminClient Admin
+@inject IdentityApiClient Api
 
 <section class="oe-identity oe-identity-admin-users">
     <h1>Users</h1>
@@ -37,6 +38,10 @@
                             <button type="button" disabled="@_busy" @onclick="() => ToggleAdministratorAsync(user)">@(user.IsAdministrator ? "Remove administrator" : "Make administrator")</button>
                             <button type="button" disabled="@_busy" @onclick="() => SendResetAsync(user)">Send a reset link</button>
                             <button type="button" disabled="@_busy" @onclick="() => _roleTarget = user">Roles</button>
+                            @if (_impersonationEnabled && !user.IsAdministrator && !user.IsDisabled)
+                            {
+                                <button type="button" disabled="@_busy" @onclick="() => _viewAsTarget = user">View as</button>
+                            }
                         </td>
                     </tr>
                 }
@@ -69,6 +74,12 @@
         </section>
     }
 
+    @if (_viewAsTarget is not null)
+    {
+        <ViewAsForm @key="_viewAsTarget.Id" TargetId="_viewAsTarget.Id" TargetName="@_viewAsTarget.DisplayName" TargetEmail="@_viewAsTarget.Email"
+                    OnCancel="() => _viewAsTarget = null" />
+    }
+
     @if (_status is not null)
     {
         <p role="status">@_status</p>
@@ -90,6 +101,8 @@
     private List<RoleSummary>? _roles;
     private UserSummary? _roleTarget;
     private Guid? _roleId;
+    private bool _impersonationEnabled;
+    private UserSummary? _viewAsTarget;
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -98,6 +111,7 @@
         var roles = await Admin.ListRolesAsync();
         _roles = roles.Value;
         _error ??= roles.ErrorCode;
+        _impersonationEnabled = (await Api.GetFeaturesAsync()).Value?.ImpersonationEnabled == true;
     }
 
     private async Task ChangeRoleAsync(bool give)

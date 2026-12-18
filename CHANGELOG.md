@@ -7,12 +7,26 @@ project uses Semantic Versioning.
 
 ### Added
 
+- Impersonation (off by default, `Impersonation.Enabled`): an administrator, or a member who manages an organization,
+  views the application as another user with less or equal rights. Routes `POST impersonation`,
+  `POST impersonation/stop` and `GET impersonations` (audit trail); the impersonation token carries the actor in the
+  RFC 8693 `act` claim and the impersonation id in `oe_imp`; the policy is checked on the server at the start and at
+  every renewal; it ends on stop, sign-out, session revocation or expiry (`Impersonation.Duration`, 30 minutes by
+  default). Every impersonation is written to the new `impersonations` table with its reason, remote address and end.
+  `RequireNoImpersonation()` marks a host route as refused while viewing as someone. See the README and
+  `docs/security/impersonation-threat-model.md`.
+- Blazor client: `IdentityImpersonationClient`, `ImpersonationBanner`, `ViewAsForm`, `ImpersonationClaims`, the
+  `/admin/impersonations` page, and "View as" on `/admin/users` and `/account/organizations`.
 - Blazor client: `IdentityMessages.DescribeForTwoFactorSignIn`.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
   justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
 ### Changed
 
+- Schema: a new table, `impersonations` (with the configured prefix). Add it to the host's migration.
+- Contracts: `IdentityFeatures` gains `ImpersonationEnabled` (last parameter, default `false`).
+- Server: the profile, password and authenticator routes, and every `admin/*` route, answer 403
+  `impersonation_restricted` to an impersonation token.
 - Server, breaking for source: `AddOmniIdentity` (`OmniIdentityServiceCollectionExtensions`) moves to the namespace
   `OmniEurope.Identity.DependencyInjection` and `MapOmniIdentity` (`OmniIdentityEndpointRouteBuilderExtensions`) moves to
   `OmniEurope.Identity.Routing`; type and method names are unchanged. A host adds
@@ -25,6 +39,8 @@ project uses Semantic Versioning.
 
 ### Security
 
+- Server: while an impersonation runs on a session, the actor's ordinary access tokens of that session are refused,
+  and an impersonation token is refused as soon as its impersonation ends.
 - Dependencies: the framework packages move to 10.0.16 and 11.0.1, and `Microsoft.Bcl.Cryptography` is pinned to those versions, which removes the known high severity advisories on `Microsoft.Extensions.Validation` 10.0.15 and `Microsoft.Bcl.Cryptography` 10.0.2.
 - Blazor client: a sign-out that lands while a token renewal is starting can no longer be missed; the renewal's
   token is dropped and the user stays signed out.

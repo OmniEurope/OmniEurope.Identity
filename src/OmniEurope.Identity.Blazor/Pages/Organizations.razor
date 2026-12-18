@@ -3,6 +3,7 @@
 @inject IdentityOrganizationClient Client
 @inject CurrentOrganization Current
 @inject IdentitySession Session
+@inject IdentityApiClient Api
 
 <section class="oe-identity oe-identity-organizations">
     <h1>Organizations</h1>
@@ -55,9 +56,18 @@
                     <li>
                         @member.DisplayName (@member.Email) @string.Join(", ", member.Roles)
                         <button type="button" disabled="@_busy" @onclick="() => RemoveAsync(member)">Remove</button>
+                        @if (_impersonationEnabled)
+                        {
+                            <button type="button" disabled="@_busy" @onclick="() => _viewAs = member">View as</button>
+                        }
                     </li>
                 }
             </ul>
+            @if (_viewAs is not null)
+            {
+                <ViewAsForm @key="_viewAs.UserId" TargetId="_viewAs.UserId" TargetName="@_viewAs.DisplayName" TargetEmail="@_viewAs.Email"
+                            OrganizationId="_shown.OrganizationId" OnCancel="() => _viewAs = null" />
+            }
             <form @onsubmit="AddAsync" @onsubmit:preventDefault>
                 <label for="oe-identity-member-email">Add a member by e-mail address</label>
                 <input id="oe-identity-member-email" type="email" required @bind="_newMember" />
@@ -89,9 +99,16 @@
     private string _newMember = string.Empty;
     private string? _error;
     private bool _busy;
+    private bool _impersonationEnabled;
+    private OrganizationMemberSummary? _viewAs;
 
     /// <inheritdoc />
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        // The server decides who may view as whom: the button is offered to every member once the feature is on.
+        _impersonationEnabled = (await Api.GetFeaturesAsync()).Value?.ImpersonationEnabled == true;
+    }
 
     private async Task LoadAsync()
     {
@@ -116,6 +133,7 @@
     private async Task ShowMembersAsync(OrganizationMembership organization)
     {
         _shown = organization;
+        _viewAs = null;
         var result = await Client.ListMembersAsync(organization.OrganizationId);
         _error = result.ErrorCode;
         _members = result.Value;

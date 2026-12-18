@@ -15,6 +15,7 @@
                 {
                     <a href="@IdentityPagePaths.AdminUsers">Users</a>
                     <a href="@IdentityPagePaths.AdminRoles">Roles</a>
+                    <a href="@IdentityPagePaths.AdminImpersonations">Impersonations</a>
                 }
                 <span>Signed in as @context.User.Identity?.Name</span>
                 <button type="button" @onclick="SignOutAsync">Sign out</button>
@@ -33,6 +34,7 @@
         <button type="button" @onclick="SignOutAsync">Try again</button>
     </p>
 }
+<ImpersonationBanner />
 <main>
     @Body
 </main>

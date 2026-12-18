@@ -15,6 +15,7 @@ Then open `http://localhost:5280`.
 | --- | --- | --- |
 | `Demo:AuthorizationMode` | `None`, `Roles`, `ResourcePermissions` | `Roles` |
 | `Demo:Organizations` | `true`, `false` | `true` |
+| `Demo:Impersonation` | `true`, `false` | `true` |
 | `Demo:Administrator` | e-mail address promoted once confirmed | `admin@demo.test` |
 | `Demo:SigningKey` | base64 key of at least 32 bytes | random at each start |
 | `Demo:PublicBaseUrl` | address used in e-mail links | `http://localhost:5280` |
@@ -31,6 +32,9 @@ Delete that folder to start from an empty database.
 5. Create an organization, work in it: the notes shown are the notes of that organization only.
 6. Turn the authenticator on from the Account page, then sign out and sign in again with a code or a recovery code.
 7. Use "Forgot your password?" and follow the reset link from the outbox.
+8. As the administrator, open Users and choose "View as" on the second account, give a reason and start: the banner
+   says whose view you see, the pages and notes are that account's, and the Account page refuses changes. "Stop viewing
+   as this user" gives your own view back; the Impersonations page lists the record with its reason and end.
 
 The outbox endpoint and the random signing key are demo shortcuts: a real host registers an `IIdentityEmailSender` that sends
 mail, and reads its signing key from a secret store.

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using OmniEurope.Identity.Endpoints;
@@ -8,6 +9,31 @@ namespace OmniEurope.Identity.Tests;
 /// <summary>Forged tokens, races and the claim readers: the server decides from the database, never from what a request says.</summary>
 public sealed class ImpersonationEdgeTests
 {
+    [Fact]
+    public async Task The_audit_row_keeps_the_remote_address_of_the_start_request()
+    {
+        var settings = Settings();
+        await using var host = await StartAsync(new HostSettings
+        {
+            Identity = settings.Identity,
+            Map = app =>
+            {
+                // The test client has no remote address: this one stands for the connection's.
+                app.Use((context, next) =>
+                {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.23");
+                    return next(context);
+                });
+                settings.Map!(app);
+            },
+        });
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
+
+        await host.ImpersonateAsync(admin, bob.UserId);
+
+        Assert.Equal("198.51.100.23", (await host.SingleAuditRowAsync()).IpAddress);
+    }
+
     [Fact]
     public async Task Tokens_signed_with_the_right_key_but_naming_another_impersonation_actor_or_target_are_refused()
     {
