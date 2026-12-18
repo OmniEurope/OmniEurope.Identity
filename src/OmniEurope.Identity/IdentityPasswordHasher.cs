@@ -1,13 +1,13 @@
 using Microsoft.AspNetCore.Identity;
-using OmniEurope.Identity.Data;
 
 namespace OmniEurope.Identity;
 
 /// <summary>Default password hasher: the PBKDF2 format of ASP.NET Core, which reports hashes made with weaker settings as needing a rehash.</summary>
 public sealed class IdentityPasswordHasher : IIdentityPasswordHasher
 {
-    private static readonly OmniUser HashingUser = new();
-    private readonly PasswordHasher<OmniUser> inner = new();
+    // The ASP.NET Core format never reads the user argument, so the hasher needs no account type.
+    private static readonly object HashingUser = new();
+    private readonly PasswordHasher<object> inner = new();
 
     /// <inheritdoc />
     public string HashPassword(string password) => inner.HashPassword(HashingUser, password);

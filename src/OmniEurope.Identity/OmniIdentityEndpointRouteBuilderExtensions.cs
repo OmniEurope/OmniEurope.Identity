@@ -5,7 +5,7 @@ using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Endpoints;
 using OmniEurope.Identity.Internal;
 
-namespace OmniEurope.Identity;
+namespace OmniEurope.Identity.Routing;
 
 /// <summary>Maps the identity API.</summary>
 public static class OmniIdentityEndpointRouteBuilderExtensions

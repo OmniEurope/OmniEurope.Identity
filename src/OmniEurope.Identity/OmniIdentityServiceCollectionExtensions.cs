@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 using OmniEurope.Identity.Data;
 using OmniEurope.Identity.Internal;
 
-namespace OmniEurope.Identity;
+namespace OmniEurope.Identity.DependencyInjection;
 
 /// <summary>Registers the identity server.</summary>
 public static class OmniIdentityServiceCollectionExtensions

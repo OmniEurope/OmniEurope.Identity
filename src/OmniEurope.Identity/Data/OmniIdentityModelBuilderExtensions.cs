@@ -8,7 +8,7 @@ namespace OmniEurope.Identity.Data;
 public static class OmniIdentityModelBuilderExtensions
 {
     /// <summary>Default prefix of the identity table names.</summary>
-    public const string DefaultTablePrefix = "identity_";
+    public const string DefaultTablePrefix = OmniIdentityOptions.DefaultTablePrefix;
 
     private static readonly ValueConverter<DateTime, DateTime> UtcConverter =
         new(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
