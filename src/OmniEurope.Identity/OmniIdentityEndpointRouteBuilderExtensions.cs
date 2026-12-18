@@ -1,11 +1,10 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Endpoints;
 using OmniEurope.Identity.Internal;
 
-namespace OmniEurope.Identity;
+namespace Microsoft.AspNetCore.Builder;
 
 /// <summary>Maps the identity API.</summary>
 public static class OmniIdentityEndpointRouteBuilderExtensions

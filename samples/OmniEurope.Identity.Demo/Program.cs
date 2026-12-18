@@ -5,6 +5,7 @@ using Microsoft.Net.Http.Headers;
 using OmniEurope.Identity;
 using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Demo;
+using OmniEurope.Identity.DependencyInjection;
 
 // Demo host: the identity API, a small notes API protected by permissions, and the WebAssembly client, on one origin.
 // Modes come from configuration, for example: dotnet run -- --Demo:AuthorizationMode=Roles --Demo:Organizations=true

@@ -6,6 +6,9 @@ namespace OmniEurope.Identity;
 /// <summary>Settings of the identity server. Every nested section can be bound from configuration.</summary>
 public sealed class OmniIdentityOptions
 {
+    /// <summary>Default prefix of the identity table names, shared with the model mapping.</summary>
+    internal const string DefaultTablePrefix = "identity_";
+
     /// <summary>Access token signing and validation.</summary>
     public IdentityJwtOptions Jwt { get; } = new();
 
@@ -49,5 +52,5 @@ public sealed class OmniIdentityOptions
     public IList<string> BootstrapAdministrators { get; } = [];
 
     /// <summary>Prefix of the identity table names, used by <see cref="OmniIdentityDbContext"/>. Default: <c>identity_</c>.</summary>
-    public string TablePrefix { get; set; } = OmniIdentityModelBuilderExtensions.DefaultTablePrefix;
+    public string TablePrefix { get; set; } = DefaultTablePrefix;
 }

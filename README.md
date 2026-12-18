@@ -48,6 +48,9 @@ Passwords, tokens, recovery codes and authenticator secrets are never logged.
 ### Registration
 
 ```csharp
+using OmniEurope.Identity;
+using OmniEurope.Identity.DependencyInjection; // AddOmniIdentity; MapOmniIdentity is in Microsoft.AspNetCore.Builder
+
 // The application's own context: call modelBuilder.ApplyOmniIdentityModel() in OnModelCreating.
 builder.Services.AddDbContext<AppDbContext>(db => db.UseNpgsql(connectionString));
 builder.Services.AddSingleton<IIdentityEmailSender, AppEmailSender>(); // confirmation is then required, see Bootstrap administrators
