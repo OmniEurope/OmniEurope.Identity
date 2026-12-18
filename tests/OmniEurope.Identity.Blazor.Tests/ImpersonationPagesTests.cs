@@ -99,7 +99,7 @@ public sealed class ImpersonationPagesTests : BunitContext
         Assert.Equal(
             ["time ran out", "signed out", "session ended", "no longer allowed", "replaced by another", "a_newer_reason", "ended"],
             rows.Skip(2).Select(row => row[6].Split(", ")[1]));
-        Assert.Equal("9 records.", page.Find("h1 ~ p ~ p").TextContent);
+        Assert.Equal("Records: 9.", page.Find("h1 ~ p ~ p").TextContent);
     }
 
     [Fact]
