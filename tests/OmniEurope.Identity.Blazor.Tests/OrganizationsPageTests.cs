@@ -265,41 +265,76 @@ public sealed class OrganizationsPageTests : BunitContext
         AdminPageServer? server = null;
         server = AdminPageServer.Wire(this, (method, path, _) =>
         {
-            if (path == IdentityRoutes.Organizations && method == HttpMethod.Get)
+            if (path == IdentityRoutes.Organizations)
             {
-                return Task.FromResult(list?.Invoke() ?? FakeIdentityServer.Json(_mine.ToList()));
+                return ServeOrganizations(server!, method, list, create);
             }
 
-            if (path == IdentityRoutes.Organizations && method == HttpMethod.Post)
+            if (path == MembersRoute(Acme))
             {
-                return Task.FromResult(create?.Invoke() ?? CreatedFrom(server!.On(HttpMethod.Post, IdentityRoutes.Organizations)[^1]));
+                return ServeMembers(server!, method, path, members, add, pendingAdd);
             }
 
-            if (path == MembersRoute(Acme) && method == HttpMethod.Get)
-            {
-                return Task.FromResult(members?.Invoke() ?? FakeIdentityServer.Json(_members.ToList()));
-            }
-
-            if (path == MembersRoute(Acme) && method == HttpMethod.Post)
-            {
-                return pendingAdd ?? Task.FromResult(add?.Invoke() ?? Added(server!.On(HttpMethod.Post, path)[^1]));
-            }
-
-            var member = _members.SingleOrDefault(candidate => path == MemberRoute(Acme, candidate));
-            if (member is not null && method == HttpMethod.Delete)
-            {
-                if (remove is not null)
-                {
-                    return Task.FromResult(remove());
-                }
-
-                _members.Remove(member);
-                return Task.FromResult(AdminPageServer.NoContent());
-            }
-
-            return Task.FromResult(AdminPageServer.NotFound());
+            return ServeMember(method, path, remove);
         });
         return server;
+    }
+
+    private Task<HttpResponseMessage> ServeOrganizations(
+        AdminPageServer server,
+        HttpMethod method,
+        Func<HttpResponseMessage?>? list,
+        Func<HttpResponseMessage>? create)
+    {
+        if (method == HttpMethod.Get)
+        {
+            return Task.FromResult(list?.Invoke() ?? FakeIdentityServer.Json(_mine.ToList()));
+        }
+
+        if (method == HttpMethod.Post)
+        {
+            return Task.FromResult(create?.Invoke() ?? CreatedFrom(server.On(HttpMethod.Post, IdentityRoutes.Organizations)[^1]));
+        }
+
+        return Task.FromResult(AdminPageServer.NotFound());
+    }
+
+    private Task<HttpResponseMessage> ServeMembers(
+        AdminPageServer server,
+        HttpMethod method,
+        string path,
+        Func<HttpResponseMessage>? members,
+        Func<HttpResponseMessage>? add,
+        Task<HttpResponseMessage>? pendingAdd)
+    {
+        if (method == HttpMethod.Get)
+        {
+            return Task.FromResult(members?.Invoke() ?? FakeIdentityServer.Json(_members.ToList()));
+        }
+
+        if (method == HttpMethod.Post)
+        {
+            return pendingAdd ?? Task.FromResult(add?.Invoke() ?? Added(server.On(HttpMethod.Post, path)[^1]));
+        }
+
+        return Task.FromResult(AdminPageServer.NotFound());
+    }
+
+    private Task<HttpResponseMessage> ServeMember(HttpMethod method, string path, Func<HttpResponseMessage>? remove)
+    {
+        var member = _members.SingleOrDefault(candidate => path == MemberRoute(Acme, candidate));
+        if (member is null || method != HttpMethod.Delete)
+        {
+            return Task.FromResult(AdminPageServer.NotFound());
+        }
+
+        if (remove is not null)
+        {
+            return Task.FromResult(remove());
+        }
+
+        _members.Remove(member);
+        return Task.FromResult(AdminPageServer.NoContent());
     }
 
     private HttpResponseMessage CreatedFrom(RecordedRequest request)

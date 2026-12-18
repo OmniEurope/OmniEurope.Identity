@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -16,7 +17,7 @@ namespace OmniEurope.Identity.Tests.Infrastructure;
 public sealed class IdentityTestHost : IAsyncDisposable
 {
     public const string Password = "correct-horse-battery";
-    public const string SigningKey = "test-signing-key-of-at-least-32-bytes-long";
+    public static readonly string SigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public const string PublicBaseUrl = "https://app.example.test";
     public const string Prefix = IdentityRoutes.DefaultPrefix;
 
