@@ -62,6 +62,22 @@ public sealed class ImpersonationPagesTests : BunitContext
     }
 
     [Fact]
+    public void Organizations_offers_no_view_as_on_the_user_s_own_row()
+    {
+        Serve(impersonation: true, self: Carol.UserId.ToString());
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        Button(Row(page, "Acme"), "Members").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
+        var item = page.FindAll("li").Single(entry => entry.TextContent.Contains("Dan", StringComparison.Ordinal));
+        Assert.Contains(item.QuerySelectorAll("button"), button => button.TextContent == "View as");
+        Assert.DoesNotContain(
+            page.FindAll("li").Single(entry => entry.TextContent.Contains("Carol", StringComparison.Ordinal)).QuerySelectorAll("button"),
+            button => button.TextContent == "View as");
+    }
+
+    [Fact]
     public void Organizations_offers_no_view_as_in_an_organization_the_user_does_not_manage()
     {
         var server = Serve(impersonation: true);
@@ -147,7 +163,7 @@ public sealed class ImpersonationPagesTests : BunitContext
         new(Guid.NewGuid(), Guid.NewGuid(), "admin@example.test", Guid.NewGuid(), $"{target}@example.test", organization, Reason, ip,
             Started, Started.AddMinutes(30), endedAt, reason);
 
-    private AdminPageServer Serve(bool impersonation, Func<HttpResponseMessage>? audit = null) =>
+    private AdminPageServer Serve(bool impersonation, Func<HttpResponseMessage>? audit = null, string self = "admin") =>
         AdminPageServer.Wire(this, (method, path) => path switch
         {
             IdentityRoutes.Features => FakeIdentityServer.Json(new IdentityFeatures(true, false, false, true, IdentityAuthorizationMode.Roles, true, 10, impersonation)),
@@ -157,5 +173,5 @@ public sealed class ImpersonationPagesTests : BunitContext
             IdentityRoutes.Impersonations => audit!(),
             _ when path.EndsWith("/members", StringComparison.Ordinal) => FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Carol, Dan }),
             _ => AdminPageServer.NotFound(),
-        });
+        }, self);
 }

@@ -56,7 +56,7 @@
                     <li>
                         @member.DisplayName (@member.Email) @string.Join(", ", member.Roles)
                         <button type="button" disabled="@_busy" @onclick="() => RemoveAsync(member)">Remove</button>
-                        @if (_impersonationEnabled && _shown.Manages)
+                        @if (_impersonationEnabled && _shown.Manages && !_user.HasClaim(IdentityClaimTypes.UserId, member.UserId.ToString()))
                         {
                             <button type="button" disabled="@_busy" @onclick="() => _viewAs = member">View as</button>
                         }
@@ -101,13 +101,16 @@
     private bool _busy;
     private bool _impersonationEnabled;
     private OrganizationMemberSummary? _viewAs;
+    private ClaimsPrincipal _user = new();
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
-        // "View as" is offered in the organizations the user manages once the feature is on; the server still decides who may view as whom.
+        // "View as" is offered on the other members of the organizations the user manages once the feature is on; the server still decides
+        // who may view as whom.
         _impersonationEnabled = (await Api.GetFeaturesAsync()).Value?.ImpersonationEnabled == true;
+        _user = AccessTokenClaims.ToPrincipal(await Session.GetAccessTokenAsync());
     }
 
     private async Task LoadAsync()

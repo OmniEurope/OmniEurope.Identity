@@ -14,10 +14,10 @@ internal sealed class AdminPageServer
 
     private readonly Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> _route;
 
-    private AdminPageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route)
+    private AdminPageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route, string userId)
     {
         _route = route;
-        var token = TestTokens.For("admin", "Admin", "admin@example.test", administrator: true);
+        var token = TestTokens.For(userId, "Admin", "admin@example.test", administrator: true);
         Server = new FakeIdentityServer((request, _) =>
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -38,10 +38,11 @@ internal sealed class AdminPageServer
     public ConcurrentQueue<string> Queries { get; } = new();
 
     public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route) =>
-        new(context, route);
+        new(context, route, "admin");
 
-    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route) =>
-        new(context, (method, path, _) => Task.FromResult(route(method, path)));
+    /// <param name="userId">The subject of the signed-in administrator's token.</param>
+    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route, string userId = "admin") =>
+        new(context, (method, path, _) => Task.FromResult(route(method, path)), userId);
 
     public int Count(string call) => Queries.Count(query => query == call);
 
