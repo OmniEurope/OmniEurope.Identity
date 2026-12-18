@@ -9,7 +9,8 @@ public sealed class ImpersonationPagesTests : BunitContext
         new(Guid.NewGuid(), "admin@example.test", "Admin", EmailConfirmed: true, IsDisabled: false, IsAdministrator: true, TwoFactorEnabled: false, Created, null);
     private static readonly UserSummary Gone =
         new(Guid.NewGuid(), "gone@example.test", "Gone", EmailConfirmed: true, IsDisabled: true, IsAdministrator: false, TwoFactorEnabled: false, Created, null);
-    private static readonly OrganizationMembership Acme = new(Guid.NewGuid(), "Acme", "acme", ["owner"]);
+    private static readonly OrganizationMembership Acme = new(Guid.NewGuid(), "Acme", "acme", ["owner"]) { Manages = true };
+    private static readonly OrganizationMembership Globex = new(Guid.NewGuid(), "Globex", "globex", []);
     private static readonly OrganizationMemberSummary Carol = new(Guid.NewGuid(), "carol@example.test", "Carol", []);
     private static readonly OrganizationMemberSummary Dan = new(Guid.NewGuid(), "dan@example.test", "Dan", []);
     private static readonly DateTimeOffset Started = new(2026, 3, 2, 9, 0, 0, TimeSpan.Zero);
@@ -45,7 +46,7 @@ public sealed class ImpersonationPagesTests : BunitContext
     {
         Serve(impersonation: true);
         var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")));
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
 
@@ -61,11 +62,27 @@ public sealed class ImpersonationPagesTests : BunitContext
     }
 
     [Fact]
+    public void Organizations_offers_no_view_as_in_an_organization_the_user_does_not_manage()
+    {
+        var server = Serve(impersonation: true);
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
+        Button(Row(page, "Globex"), "Members").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
+        Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent);
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
+        Button(Row(page, "Acme"), "Members").Click();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));
+    }
+
+    [Fact]
     public void Organizations_offers_no_view_as_when_the_server_turned_it_off()
     {
         var server = Serve(impersonation: false);
         var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")));
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
         Button(Row(page, "Acme"), "Members").Click();
 
@@ -85,6 +102,7 @@ public sealed class ImpersonationPagesTests : BunitContext
             Record("session", Started.AddMinutes(1), ImpersonationEndReasons.SessionEnded),
             Record("revoked", Started.AddMinutes(1), ImpersonationEndReasons.NoLongerAllowed),
             Record("replaced", Started.AddMinutes(1), ImpersonationEndReasons.Replaced),
+            Record("disabled", Started.AddMinutes(1), ImpersonationEndReasons.Disabled),
             Record("newer", Started.AddMinutes(1), "a_newer_reason"),
             Record("no-reason", Started.AddMinutes(1), reason: null),
         ];
@@ -97,9 +115,9 @@ public sealed class ImpersonationPagesTests : BunitContext
         Assert.Equal(["2026-03-02 09:00 UTC", "admin@example.test", "running@example.test", "None", Reason, "Unknown", "Running"], rows[0]);
         Assert.Equal([Acme.OrganizationId.ToString(), "203.0.113.7", "2026-03-02 09:05 UTC, stopped"], rows[1][3..].Where((_, index) => index != 1));
         Assert.Equal(
-            ["time ran out", "signed out", "session ended", "no longer allowed", "replaced by another", "a_newer_reason", "ended"],
+            ["time ran out", "signed out", "session ended", "no longer allowed", "replaced by another", "impersonation turned off", "a_newer_reason", "ended"],
             rows.Skip(2).Select(row => row[6].Split(", ")[1]));
-        Assert.Equal("Records: 9.", page.Find("h1 ~ p ~ p").TextContent);
+        Assert.Equal("Records: 10.", page.Find("h1 ~ p ~ p").TextContent);
     }
 
     [Fact]
@@ -135,7 +153,7 @@ public sealed class ImpersonationPagesTests : BunitContext
             IdentityRoutes.Features => FakeIdentityServer.Json(new IdentityFeatures(true, false, false, true, IdentityAuthorizationMode.Roles, true, 10, impersonation)),
             IdentityRoutes.Users => FakeIdentityServer.Json(new PagedResult<UserSummary>([Admin, Gone, Bob], 3)),
             IdentityRoutes.Roles => FakeIdentityServer.Json(new List<RoleSummary> { Reader }),
-            IdentityRoutes.Organizations => FakeIdentityServer.Json(new List<OrganizationMembership> { Acme }),
+            IdentityRoutes.Organizations => FakeIdentityServer.Json(new List<OrganizationMembership> { Acme, Globex }),
             IdentityRoutes.Impersonations => audit!(),
             _ when path.EndsWith("/members", StringComparison.Ordinal) => FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Carol, Dan }),
             _ => AdminPageServer.NotFound(),

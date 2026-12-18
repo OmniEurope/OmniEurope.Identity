@@ -56,7 +56,7 @@
                     <li>
                         @member.DisplayName (@member.Email) @string.Join(", ", member.Roles)
                         <button type="button" disabled="@_busy" @onclick="() => RemoveAsync(member)">Remove</button>
-                        @if (_impersonationEnabled)
+                        @if (_impersonationEnabled && _shown.Manages)
                         {
                             <button type="button" disabled="@_busy" @onclick="() => _viewAs = member">View as</button>
                         }
@@ -106,7 +106,7 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
-        // The server decides who may view as whom: the button is offered to every member once the feature is on.
+        // "View as" is offered in the organizations the user manages once the feature is on; the server still decides who may view as whom.
         _impersonationEnabled = (await Api.GetFeaturesAsync()).Value?.ImpersonationEnabled == true;
     }
 
