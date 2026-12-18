@@ -32,6 +32,7 @@ public static class OmniIdentityEndpointRouteBuilderExtensions
         AccountEndpoints.Map(group);
         AdminEndpoints.Map(group);
         OrganizationEndpoints.Map(group);
+        ImpersonationEndpoints.Map(group);
         return group;
     }
 }

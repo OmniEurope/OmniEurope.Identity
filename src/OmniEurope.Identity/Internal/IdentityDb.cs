@@ -29,6 +29,8 @@ internal sealed class IdentityDb(DbContext context)
 
     public DbSet<OmniResourceGrant> ResourceGrants => context.Set<OmniResourceGrant>();
 
+    public DbSet<OmniImpersonation> Impersonations => context.Set<OmniImpersonation>();
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) => context.SaveChangesAsync(cancellationToken);
 
     public void Detach(object entity) => context.Entry(entity).State = EntityState.Detached;
@@ -41,11 +43,21 @@ internal sealed class IdentityDb(DbContext context)
     /// statements deleting different rows each see the row the other deletes). Inside a transaction already open on the context, the
     /// work joins it. The work decides before it writes: the transaction is committed whatever it returns, and rolled back if it throws.
     /// </summary>
-    public async Task<T> SerializedForOrganizationAsync<T>(Guid organizationId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    public Task<T> SerializedForOrganizationAsync<T>(Guid organizationId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        SerializedAsync(token => LockOrganizationAsync(organizationId, token), work, cancellationToken);
+
+    /// <summary>
+    /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the session row: two impersonations started at the
+    /// same moment from one session run one after the other, so the second sees the first and replaces it.
+    /// </summary>
+    public Task<T> SerializedForSessionAsync<T>(Guid sessionId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        SerializedAsync(token => LockSessionAsync(sessionId, token), work, cancellationToken);
+
+    private async Task<T> SerializedAsync<T>(Func<CancellationToken, Task<int>> lockRow, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
         if (context.Database.CurrentTransaction is not null)
         {
-            await LockOrganizationAsync(organizationId, cancellationToken).ConfigureAwait(false);
+            await lockRow(cancellationToken).ConfigureAwait(false);
             return await work(cancellationToken).ConfigureAwait(false);
         }
 
@@ -56,7 +68,7 @@ internal sealed class IdentityDb(DbContext context)
                 var transaction = await context.Database.BeginTransactionAsync(attemptToken).ConfigureAwait(false);
                 await using (transaction.ConfigureAwait(false))
                 {
-                    await LockOrganizationAsync(organizationId, attemptToken).ConfigureAwait(false);
+                    await lockRow(attemptToken).ConfigureAwait(false);
                     var result = await work(attemptToken).ConfigureAwait(false);
                     await transaction.CommitAsync(attemptToken).ConfigureAwait(false);
                     return result;
@@ -69,4 +81,8 @@ internal sealed class IdentityDb(DbContext context)
     private Task<int> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) =>
         Organizations.Where(organization => organization.Id == organizationId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(organization => organization.Name, organization => organization.Name), cancellationToken);
+
+    private Task<int> LockSessionAsync(Guid sessionId, CancellationToken cancellationToken) =>
+        Sessions.Where(session => session.Id == sessionId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.UserId, session => session.UserId), cancellationToken);
 }

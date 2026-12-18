@@ -14,11 +14,14 @@ internal static class AccountEndpoints
     {
         var signedIn = group.MapGroup(string.Empty).RequireAuthorization(OmniIdentityDefaults.SignedInPolicy);
         signedIn.MapGet(IdentityRoutes.Me, GetProfileAsync);
-        signedIn.MapPut(IdentityRoutes.Me, UpdateProfileAsync);
-        signedIn.MapPost(IdentityRoutes.ChangePassword, ChangePasswordAsync);
-        signedIn.MapPost(IdentityRoutes.TwoFactorSetup, SetupTwoFactorAsync);
-        signedIn.MapPost(IdentityRoutes.TwoFactorEnable, EnableTwoFactorAsync);
-        signedIn.MapPost(IdentityRoutes.TwoFactorDisable, DisableTwoFactorAsync);
+
+        // The account itself is never changed by someone viewing it as its owner: profile, password and authenticator stay the owner's.
+        var ownerOnly = signedIn.MapGroup(string.Empty).WithoutImpersonation();
+        ownerOnly.MapPut(IdentityRoutes.Me, UpdateProfileAsync);
+        ownerOnly.MapPost(IdentityRoutes.ChangePassword, ChangePasswordAsync);
+        ownerOnly.MapPost(IdentityRoutes.TwoFactorSetup, SetupTwoFactorAsync);
+        ownerOnly.MapPost(IdentityRoutes.TwoFactorEnable, EnableTwoFactorAsync);
+        ownerOnly.MapPost(IdentityRoutes.TwoFactorDisable, DisableTwoFactorAsync);
 
         group.MapPost(IdentityRoutes.ForgotPassword, ForgotPasswordAsync).AllowAnonymous().WithIdentityRateLimit(IdentityRoutes.ForgotPassword);
         group.MapPost(IdentityRoutes.ResetPassword, ResetPasswordAsync).AllowAnonymous().WithIdentityRateLimit(IdentityRoutes.ResetPassword);

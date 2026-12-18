@@ -14,7 +14,8 @@ internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
-        var admin = group.MapGroup(string.Empty).RequireAuthorization(OmniIdentityDefaults.AdministratorPolicy);
+        // The target of an impersonation is never an administrator; refusing the group as well keeps it closed whatever the rules become.
+        var admin = group.MapGroup(string.Empty).RequireAuthorization(OmniIdentityDefaults.AdministratorPolicy).WithoutImpersonation();
         admin.MapGet(IdentityRoutes.Users, ListUsersAsync);
         admin.MapPost(IdentityRoutes.UserDisable, (Guid userId, ClaimsPrincipal user, AdminUserService users, CancellationToken cancellationToken) =>
             SetDisabledAsync(userId, true, user, users, cancellationToken));

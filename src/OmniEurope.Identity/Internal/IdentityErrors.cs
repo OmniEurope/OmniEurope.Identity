@@ -53,6 +53,9 @@ internal static class IdentityErrors
     public static IdentityError LastOwner { get; } =
         new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastOwner, "The organization must keep at least one owner.");
 
+    public static IdentityError ImpersonationRestricted { get; } =
+        new(StatusCodes.Status403Forbidden, IdentityErrorCodes.ImpersonationRestricted, "This action is not allowed while viewing the application as another user.");
+
     public static IdentityError WeakPassword(string title) => new(StatusCodes.Status400BadRequest, IdentityErrorCodes.WeakPassword, title);
 
     public static IdentityError Validation(string title) => new(StatusCodes.Status400BadRequest, IdentityErrorCodes.ValidationFailed, title);

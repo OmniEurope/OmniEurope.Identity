@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using OmniEurope.Identity.Contracts;
 using OmniEurope.Identity.Data;
 
 namespace OmniEurope.Identity.Internal;
@@ -8,9 +9,11 @@ namespace OmniEurope.Identity.Internal;
 /// Opens, rotates and closes sessions. A refresh token is exchanged once. Presented again within
 /// <see cref="IdentitySessionOptions.ReuseGrace"/> while its successor is still unused, it gets a new access token and, after a lost
 /// response, a new refresh token that replaces the unused successor, which can no longer be used; a request that ran at the same moment
-/// as the exchange only gets an access token. Any other second use revokes the whole session.
+/// as the exchange only gets an access token. Any other second use revokes the whole session. A session that ends also ends the
+/// impersonation it runs; while one runs, every access token of the session describes the target (see <see cref="SessionAccessTokens"/>).
 /// </summary>
-internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IOptions<OmniIdentityOptions> options, TimeProvider time)
+internal sealed class SessionService(
+    IdentityDb db, SessionAccessTokens accessTokens, ImpersonationLog impersonations, IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
     public async Task<IssuedSession> OpenAsync(OmniUser user, CancellationToken cancellationToken)
     {
@@ -25,7 +28,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         db.Sessions.Add(session);
         var (token, refreshToken) = AddRefreshToken(session, now);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return Issue(user, session.Id, refreshToken, token.ExpiresAt);
+        return await IssueAsync(user, session.Id, refreshToken, token.ExpiresAt, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<Outcome<SessionRefresh>> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
@@ -44,7 +47,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         var user = await ActiveUserAsync(found.Session, found.Token, now, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
-            await RevokeSessionAsync(found.Session.Id, cancellationToken).ConfigureAwait(false);
+            await RevokeSessionAsync(found.Session.Id, ImpersonationEndReasons.SessionEnded, cancellationToken).ConfigureAwait(false);
             return IdentityErrors.SessionExpired;
         }
 
@@ -67,7 +70,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         if (successorId is not null)
         {
             var retried = lostToConcurrentExchange
-                ? AccessOnly(user, found.Session.Id)
+                ? await AccessOnlyAsync(user, found.Session.Id, cancellationToken).ConfigureAwait(false)
                 : await ReplaceSuccessorAsync(user, found.Session, found.Token.Id, successorId.Value, now, cancellationToken).ConfigureAwait(false);
             if (retried is not null)
             {
@@ -76,7 +79,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         }
 
         // An exchanged token comes back too late or after its successor was used: it was copied. The whole family is revoked.
-        await RevokeSessionAsync(found.Session.Id, cancellationToken).ConfigureAwait(false);
+        await RevokeSessionAsync(found.Session.Id, ImpersonationEndReasons.SessionEnded, cancellationToken).ConfigureAwait(false);
         return IdentityErrors.SessionExpired;
     }
 
@@ -92,23 +95,25 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             .Select(token => (Guid?)token.SessionId).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (sessionId is not null)
         {
-            await RevokeSessionAsync(sessionId.Value, cancellationToken).ConfigureAwait(false);
+            await RevokeSessionAsync(sessionId.Value, ImpersonationEndReasons.SignedOut, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public Task RevokeSessionAsync(Guid sessionId, CancellationToken cancellationToken)
+    public async Task RevokeSessionAsync(Guid sessionId, string impersonationEndReason, CancellationToken cancellationToken)
     {
         DateTime? now = UtcNow();
-        return db.Sessions.Where(session => session.Id == sessionId && session.RevokedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken);
+        await db.Sessions.Where(session => session.Id == sessionId && session.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken).ConfigureAwait(false);
+        await impersonations.EndForSessionAsync(sessionId, impersonationEndReason, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task RevokeAllAsync(Guid userId, Guid? exceptSessionId, CancellationToken cancellationToken)
+    public async Task RevokeAllAsync(Guid userId, Guid? exceptSessionId, CancellationToken cancellationToken)
     {
         DateTime? now = UtcNow();
-        return db.Sessions
+        await db.Sessions
             .Where(session => session.UserId == userId && session.RevokedAt == null && session.Id != exceptSessionId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken);
+            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken).ConfigureAwait(false);
+        await impersonations.EndForActorAsync(userId, exceptSessionId, ImpersonationEndReasons.SessionEnded, cancellationToken).ConfigureAwait(false);
     }
 
     // The user of an open session whose token has not expired, or null when the session must end.
@@ -131,7 +136,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (await ClaimAsync(tokenId, successor.Id, now, cancellationToken).ConfigureAwait(false))
         {
-            return Issue(user, session.Id, refreshToken, successor.ExpiresAt);
+            return await IssueAsync(user, session.Id, refreshToken, successor.ExpiresAt, cancellationToken).ConfigureAwait(false);
         }
 
         // Another request exchanged the token first: this successor was never handed out.
@@ -192,7 +197,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         if (moved != 1)
         {
             await DiscardAsync(replacement, cancellationToken).ConfigureAwait(false);
-            return AccessOnly(user, session.Id);
+            return await AccessOnlyAsync(user, session.Id, cancellationToken).ConfigureAwait(false);
         }
 
         if (!await WithdrawAsync(successorId, now, cancellationToken).ConfigureAwait(false))
@@ -201,7 +206,7 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
             return null;
         }
 
-        var issued = Issue(user, session.Id, refreshToken, replacement.ExpiresAt);
+        var issued = await IssueAsync(user, session.Id, refreshToken, replacement.ExpiresAt, cancellationToken).ConfigureAwait(false);
         return new SessionRefresh(issued.AccessToken, issued.AccessTokenExpiresAt, issued);
     }
 
@@ -216,9 +221,9 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
     }
 
     // An access token without a new refresh token: the cookie is left to the concurrent request that issued one.
-    private SessionRefresh AccessOnly(OmniUser user, Guid sessionId)
+    private async Task<SessionRefresh> AccessOnlyAsync(OmniUser user, Guid sessionId, CancellationToken cancellationToken)
     {
-        var (accessToken, accessExpiresAt) = issuer.Issue(user, sessionId);
+        var (accessToken, accessExpiresAt) = await accessTokens.IssueAsync(user, sessionId, cancellationToken).ConfigureAwait(false);
         return new SessionRefresh(accessToken, accessExpiresAt, null);
     }
 
@@ -245,9 +250,9 @@ internal sealed class SessionService(IdentityDb db, AccessTokenIssuer issuer, IO
         return (token, refreshToken);
     }
 
-    private IssuedSession Issue(OmniUser user, Guid sessionId, string refreshToken, DateTime refreshExpiresAt)
+    private async Task<IssuedSession> IssueAsync(OmniUser user, Guid sessionId, string refreshToken, DateTime refreshExpiresAt, CancellationToken cancellationToken)
     {
-        var (accessToken, accessExpiresAt) = issuer.Issue(user, sessionId);
+        var (accessToken, accessExpiresAt) = await accessTokens.IssueAsync(user, sessionId, cancellationToken).ConfigureAwait(false);
         return new IssuedSession(accessToken, accessExpiresAt, refreshToken, new DateTimeOffset(refreshExpiresAt, TimeSpan.Zero));
     }
 

@@ -23,6 +23,7 @@ namespace OmniEurope.Identity.Internal;
 internal sealed class OrganizationService(
     IdentityDb db,
     IIdentityAuthorization authorization,
+    OrganizationRights rights,
     UserProfiles profiles,
     IdentityFeatureState features,
     IOptions<OmniIdentityOptions> options,
@@ -189,10 +190,8 @@ internal sealed class OrganizationService(
             return new Manager(IsAdministrator: true, IsOwner: false);
         }
 
-        var isOwner = await HoldsOwnerRoleAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
-        var allowed = options.Value.AuthorizationMode == IdentityAuthorizationMode.None
-            ? isOwner && await authorization.IsMemberAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false)
-            : await authorization.HasPermissionAsync(actorId, IdentityPermissions.ManageOrganization, organizationId, null, cancellationToken).ConfigureAwait(false);
+        var isOwner = await rights.HoldsOwnerRoleAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
+        var allowed = await rights.ManagesAsync(actorId, organizationId, isOwner, cancellationToken).ConfigureAwait(false);
         return allowed ? new Manager(IsAdministrator: false, isOwner) : IdentityErrors.Forbidden;
     }
 
@@ -222,7 +221,7 @@ internal sealed class OrganizationService(
     // Only an owner or an administrator touches an owner, and the organization always keeps at least one owner.
     private async Task<IdentityError?> CheckOwnerChangeAsync(Manager manager, Guid organizationId, Guid userId, bool keepsOwner, CancellationToken cancellationToken)
     {
-        if (!await HoldsOwnerRoleAsync(userId, organizationId, cancellationToken).ConfigureAwait(false))
+        if (!await rights.HoldsOwnerRoleAsync(userId, organizationId, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
@@ -237,16 +236,9 @@ internal sealed class OrganizationService(
             return null;
         }
 
-        var otherOwner = await OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId != userId, cancellationToken).ConfigureAwait(false);
+        var otherOwner = await rights.OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId != userId, cancellationToken).ConfigureAwait(false);
         return otherOwner ? null : IdentityErrors.LastOwner;
     }
-
-    private Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>
-        OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId == userId, cancellationToken);
-
-    private IQueryable<OmniUserRole> OwnerAssignments(Guid organizationId) =>
-        db.UserRoles.AsNoTracking().Where(assignment => assignment.OrganizationId == organizationId
-            && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole));
 
     private async Task<IdentityError?> OrganizationMissingAsync(Guid organizationId, CancellationToken cancellationToken) =>
         await db.Organizations.AnyAsync(organization => organization.Id == organizationId, cancellationToken).ConfigureAwait(false)

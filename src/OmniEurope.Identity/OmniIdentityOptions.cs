@@ -30,6 +30,9 @@ public sealed class OmniIdentityOptions
     /// <summary>Optional organizations.</summary>
     public IdentityOrganizationOptions Organizations { get; } = new();
 
+    /// <summary>Viewing the application as another user (impersonation); off by default.</summary>
+    public IdentityImpersonationOptions Impersonation { get; } = new();
+
     /// <summary>Rate limiting of the anonymous sensitive endpoints.</summary>
     public IdentityRateLimitOptions RateLimiting { get; } = new();
 
