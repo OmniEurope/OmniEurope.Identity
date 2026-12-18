@@ -1,0 +1,88 @@
+# Impersonation threat model
+
+Impersonation lets an administrator see the application exactly as another user sees it. This page lists what an
+attacker could try against it and what the package does about each threat. The behavior itself is described in the
+README, section "Impersonation".
+
+## Assets and actors
+
+- **Actor**: the signed-in user who starts the impersonation. An administrator of the application, or a member who
+  manages an organization.
+- **Target**: the user viewed as. Their data becomes readable and writable by the actor through the application's own
+  routes for the duration.
+- **Audit trail**: the `impersonations` table, the only record of who viewed as whom, when and why.
+
+## Threats
+
+### Privilege escalation
+
+An actor could try to gain rights they do not hold by viewing as a user who holds more.
+
+- The target is resolved on the server from its id; nothing the client sends about the target's rights is read. The
+  actor comes from the signed access token and the session row, never from the request body.
+- The policy runs on the server at every start and again at every token renewal:
+  - nobody views as themselves, as a disabled account or as an administrator;
+  - an organization manager views only members of an organization they manage, only with organizations enabled,
+    and only a target that is neither an owner nor a manager in any of its organizations, whose organizations are
+    all managed by the actor, and whose permissions (roles, and in resource mode grants) are all held by the actor
+    in the same scope;
+  - an administrator views any other non-administrator, inside the named organization when one is given.
+- A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right) ends
+  the impersonation (`no_longer_allowed`) and gives the actor's own token back.
+- While viewing as someone, the routes that change the account itself (profile, password, authenticator), starting
+  another impersonation, reading the audit trail and every `admin/*` route answer 403 `impersonation_restricted`.
+  An application marks its own sensitive routes with `RequireNoImpersonation()`.
+
+Limit: the actor's own rights are re-checked at renewal, not on every request. A right taken from the actor stops the
+impersonation at the next renewal, at most one access token lifetime later (15 minutes by default). Disabling the
+actor, or closing their session, ends it at the next request.
+
+### Token replay
+
+A copied impersonation token could be used after the impersonation ended, or a stale actor token reused during it.
+
+- An impersonation token carries the impersonation id (`oe_imp`) and the actor (`act`). Every request checks that this
+  impersonation row is still running, belongs to that session, actor and target, has not expired, and that both
+  accounts are enabled and the session open. A stopped, expired, replaced or signed-out impersonation refuses its
+  tokens at once, whatever their own expiry.
+- While an impersonation runs on a session, the actor's ordinary tokens of that session are refused, so a token
+  obtained before the start cannot be used to act outside the impersonation.
+- A token signed with another key, or with an unknown impersonation id, is refused like any forged token.
+
+### Session fixation
+
+An attacker could try to make a victim's browser run an impersonation the attacker controls, or attach an
+impersonation to another session.
+
+- The impersonation is bound to the session id of the validated token that started it (`sid`). The session cookie is
+  neither issued nor changed by the start or the stop: there is no new session identifier for an attacker to fix.
+- Only the browser holding that session's refresh cookie renews the impersonation token; signing out ends the
+  impersonation (`signed_out`), and revoking the session ends it (`session_ended`).
+- The impersonation never outlives the actor's session: its end is the earlier of the configured duration and the
+  session's absolute expiry.
+
+### Cross-site request forgery
+
+A third-party page could try to make the actor's browser start or stop an impersonation.
+
+- The start, stop and audit routes accept only a bearer access token in the `Authorization` header. The browser never
+  attaches that header by itself, so a cross-site form or image request arrives unauthenticated and is refused.
+- The start route reads a JSON body, which a cross-site page can only send after a CORS preflight that the host's CORS
+  policy decides.
+
+### Audit tampering
+
+An actor could try to hide or rewrite the trace of what they did.
+
+- The package only ever inserts audit rows and writes their end once: the end is written by a conditional update
+  that touches only a row that has not ended yet. No route updates the reason, the actor, the target or the start,
+  and no route deletes a row.
+- The table has no foreign key to accounts, sessions or organizations, so deleting any of them never deletes the
+  trace; the actor and target addresses are copied into the row at the start.
+- The reason is required and kept as written (up to 500 characters); the remote address is the connection's, so a
+  host behind a proxy configures the forwarded headers middleware.
+- The audit trail is readable by administrators (all rows) and by organization managers (their organizations only),
+  never while viewing as someone.
+
+Out of scope: someone with direct write access to the database can change any row; retention and export of the trail
+are the host's job.

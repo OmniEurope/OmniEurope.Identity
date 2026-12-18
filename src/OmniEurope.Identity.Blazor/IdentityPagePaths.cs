@@ -29,4 +29,7 @@ public static class IdentityPagePaths
 
     /// <summary>Role administration page.</summary>
     public const string AdminRoles = "/admin/roles";
+
+    /// <summary>Audit trail of impersonations, for administrators.</summary>
+    public const string AdminImpersonations = "/admin/impersonations";
 }

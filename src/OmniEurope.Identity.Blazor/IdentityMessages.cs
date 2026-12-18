@@ -32,6 +32,7 @@ public static class IdentityMessages
         [IdentityErrorCodes.TooManyRequests] = TooManyRequests,
         ["http_429"] = TooManyRequests,
         [IdentityErrorCodes.LastOwner] = "An organization keeps at least one owner.",
+        [IdentityErrorCodes.ImpersonationRestricted] = "This action is not available while you view the application as another user.",
         [IdentityCallResult.Unreachable] = "The server cannot be reached. Check the connection and try again.",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 

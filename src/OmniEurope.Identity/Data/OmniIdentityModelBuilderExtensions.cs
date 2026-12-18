@@ -33,6 +33,7 @@ public static class OmniIdentityModelBuilderExtensions
         MapRoles(modelBuilder, tablePrefix);
         MapOrganizations(modelBuilder, tablePrefix);
         MapResourceGrants(modelBuilder.Entity<OmniResourceGrant>(), tablePrefix);
+        MapImpersonations(modelBuilder.Entity<OmniImpersonation>(), tablePrefix);
         ApplyUtcConverters(modelBuilder);
         return modelBuilder;
     }
@@ -135,13 +136,28 @@ public static class OmniIdentityModelBuilderExtensions
         grant.HasOne<OmniOrganization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
     }
 
+    // No foreign key: the audit trail outlives the session, the actor and the target.
+    private static void MapImpersonations(EntityTypeBuilder<OmniImpersonation> impersonation, string prefix)
+    {
+        impersonation.ToTable(prefix + "impersonations");
+        impersonation.HasKey(x => x.Id);
+        impersonation.Property(x => x.ActorEmail).HasMaxLength(256).IsRequired();
+        impersonation.Property(x => x.TargetEmail).HasMaxLength(256).IsRequired();
+        impersonation.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+        impersonation.Property(x => x.IpAddress).HasMaxLength(64);
+        impersonation.Property(x => x.EndReason).HasMaxLength(32);
+        impersonation.HasIndex(x => x.SessionId);
+        impersonation.HasIndex(x => new { x.OrganizationId, x.StartedAt });
+        impersonation.HasIndex(x => x.StartedAt);
+    }
+
     // Dates are written in UTC; reading them back marks them UTC so every provider round-trips the same value.
     private static void ApplyUtcConverters(ModelBuilder modelBuilder)
     {
         Type[] identityTypes =
         [
             typeof(OmniUser), typeof(OmniSession), typeof(OmniRefreshToken), typeof(OmniUserToken), typeof(OmniRecoveryCode), typeof(OmniRole),
-            typeof(OmniOrganization), typeof(OmniOrganizationMember), typeof(OmniResourceGrant),
+            typeof(OmniOrganization), typeof(OmniOrganizationMember), typeof(OmniResourceGrant), typeof(OmniImpersonation),
         ];
         foreach (var type in identityTypes)
         {

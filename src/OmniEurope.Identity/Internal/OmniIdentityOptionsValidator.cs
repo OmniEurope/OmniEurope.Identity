@@ -63,6 +63,11 @@ internal sealed class OmniIdentityOptionsValidator(IServiceProviderIsService ser
         {
             failures.Add($"Sessions.ReuseGrace must be between zero and {IdentitySessionOptions.MaximumReuseGrace.TotalSeconds:0} seconds.");
         }
+
+        if (options.Impersonation.Duration < TimeSpan.FromMinutes(1) || options.Impersonation.Duration > IdentityImpersonationOptions.MaximumDuration)
+        {
+            failures.Add($"Impersonation.Duration must be between one minute and {IdentityImpersonationOptions.MaximumDuration.TotalHours:0} hours.");
+        }
     }
 
     // Open registration without required confirmation lets anyone register a bootstrap address before its owner does.

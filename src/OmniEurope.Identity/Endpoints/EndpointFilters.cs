@@ -19,6 +19,14 @@ internal static class EndpointFilters
                 : ProblemResults.From(IdentityErrors.TooManyRequests);
         });
 
+    /// <summary>Refuses the endpoint, before it runs, to a principal viewing the application as another user.</summary>
+    public static TBuilder WithoutImpersonation<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.AddEndpointFilter(async (context, next) =>
+            context.HttpContext.User.IsIdentityImpersonation()
+                ? ProblemResults.From(IdentityErrors.ImpersonationRestricted)
+                : await next(context).ConfigureAwait(false));
+
     /// <summary>Requires the session guard header, which a cross-site form cannot send without a CORS preflight.</summary>
     public static RouteHandlerBuilder WithSessionGuard(this RouteHandlerBuilder builder) =>
         builder.AddEndpointFilter(async (context, next) =>

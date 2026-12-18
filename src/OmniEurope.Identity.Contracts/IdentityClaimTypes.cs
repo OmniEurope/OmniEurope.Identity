@@ -17,4 +17,14 @@ public static class IdentityClaimTypes
 
     /// <summary>Session identifier; revoking the session invalidates the refresh cookie.</summary>
     public const string SessionId = "sid";
+
+    /// <summary>
+    /// Actor claim (RFC 8693): present only while a user views the application as another one. A JSON object whose <c>sub</c>,
+    /// <c>email</c> and <c>name</c> describe the real user, while <see cref="UserId"/>, <see cref="Email"/> and <see cref="Name"/> describe
+    /// the user viewed as.
+    /// </summary>
+    public const string Actor = "act";
+
+    /// <summary>Identifier of the running impersonation, present together with <see cref="Actor"/>.</summary>
+    public const string Impersonation = "oe_imp";
 }

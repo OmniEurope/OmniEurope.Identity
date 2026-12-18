@@ -7,4 +7,7 @@ internal static class CurrentUser
 {
     public static Guid Id(ClaimsPrincipal principal) =>
         principal.GetIdentityUserId() ?? throw new InvalidOperationException("The endpoint requires a signed-in user.");
+
+    public static Guid SessionId(ClaimsPrincipal principal) =>
+        principal.GetIdentitySessionId() ?? throw new InvalidOperationException("The endpoint requires a signed-in user.");
 }

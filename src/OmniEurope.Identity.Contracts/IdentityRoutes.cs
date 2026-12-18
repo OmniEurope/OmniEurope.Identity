@@ -104,6 +104,21 @@ public static class IdentityRoutes
     /// <summary>DELETE, organization managers: removes a member and the roles held in the organization.</summary>
     public const string OrganizationMember = "organizations/{organizationId}/members/{userId}";
 
+    /// <summary>
+    /// POST <see cref="StartImpersonationRequest"/>, administrators and organization managers: views the application as another user from
+    /// the caller's session, answers <see cref="ImpersonationResponse"/>. Refused while already viewing as someone.
+    /// </summary>
+    public const string Impersonation = "impersonation";
+
+    /// <summary>POST, no body, while viewing as another user: ends the impersonation and answers the actor's own <see cref="AccessTokenResponse"/>.</summary>
+    public const string ImpersonationStop = "impersonation/stop";
+
+    /// <summary>
+    /// GET, audit trail: <see cref="PagedResult{T}"/> of <see cref="ImpersonationRecord"/>, newest first (query organizationId, skip, take).
+    /// An administrator sees every record; an organization manager names the organization and sees its records only.
+    /// </summary>
+    public const string Impersonations = "impersonations";
+
     /// <summary>Request header that names the organization a request works in.</summary>
     public const string OrganizationHeader = "X-Organization-Id";
 

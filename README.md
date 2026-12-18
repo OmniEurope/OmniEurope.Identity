@@ -203,6 +203,49 @@ assignments and resource grants. `DELETE admin/users/{userId}/two-factor` turns 
 lost it: it deletes the secret and the recovery codes and closes the user's sessions. An administrator never
 disables, removes the flag of, or resets the authenticator of their own account through these routes.
 
+### Impersonation
+
+Off by default. With `options.Impersonation.Enabled = true`, an administrator, or a member who manages an
+organization, can view the application as another user: every route then answers exactly as it answers that user,
+until the actor stops, signs out, or the time runs out.
+
+```csharp
+options.Impersonation.Enabled = true;
+options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between one minute and MaximumDuration (8 hours)
+```
+
+| Route | Purpose |
+| --- | --- |
+| `POST impersonation` | Start: `{ userId, organizationId?, reason }`, answers the target's access token and the end time |
+| `POST impersonation/stop` | Stop: answers the actor's own access token |
+| `GET impersonations?organizationId=&skip=&take=` | Audit trail, newest first |
+
+- **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator (403
+  `forbidden`). An administrator views any other user; with an organization named, the user must be a member of it.
+  An organization manager names the organization, which they must manage (organizations enabled), and views only a
+  member who is neither an owner nor a manager in any of their organizations, whose organizations are all managed by
+  the caller, and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the
+  same scope. A target that does not match is answered 404 `not_found`. The check runs again at every token renewal;
+  a renewal that fails it ends the impersonation and gives the actor's token back.
+- **The token.** The impersonation token's `sub` is the target and its `sid` the actor's session; it carries the
+  actor in the RFC 8693 `act` claim (`{ sub, email, name }`) and the impersonation id in `oe_imp`. On the server,
+  `User.GetIdentityActorId()`, `GetIdentityImpersonationId()` and `IsIdentityImpersonation()` read them. Every
+  request checks that the impersonation is still running for that session; while it runs, the actor's ordinary
+  tokens of that session are refused. Session renewal keeps answering impersonation tokens until the end.
+- **The end.** Stop, sign-out, session revocation, the configured duration (never past the session's own end) or a
+  new start on the same session. Every end is written once in the audit row with its reason (`stopped`,
+  `signed_out`, `expired`, `session_ended`, `no_longer_allowed`, `replaced`).
+- **Blocked while viewing as someone** (403 `impersonation_restricted`): changing the profile, the password or the
+  authenticator, starting another impersonation, reading the audit trail, and every `admin/*` route. Mark the
+  application's own sensitive routes (keys, credentials, payment details) with `RequireNoImpersonation()` (namespace
+  `OmniEurope.Identity.Routing`).
+- **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
+  organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
+  Administrators read every row, organization managers the rows of an organization they manage. Rows are never
+  deleted by the package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
+
+The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
+
 ### Behind a reverse proxy
 
 Rate limiting is per remote address: configure the forwarded headers middleware so the address is the client's.
@@ -248,8 +291,9 @@ builder.Services.AddHttpClient("Api", client => client.BaseAddress = new Uri("ht
   `PlatformNotSupportedException` outside a browser, so it cannot be shared by every user of a Blazor Server or
   prerendering process.
 
-`IdentityApiClient` (account), `IdentityAdminClient` (administration) and `IdentityOrganizationClient`
-(organizations) return an `IdentityCallResult` with the HTTP status and the error code of the problem details;
+`IdentityApiClient` (account), `IdentityAdminClient` (administration), `IdentityOrganizationClient`
+(organizations) and `IdentityImpersonationClient` (impersonation, which also swaps the session's token and the
+current organization) return an `IdentityCallResult` with the HTTP status and the error code of the problem details;
 `IdentityMessages.Describe` turns a code into an English sentence. A server that cannot be reached gives the
 `unreachable` code (and an anonymous authentication state) instead of an exception.
 
@@ -274,6 +318,13 @@ dress them. Their texts are in English.
 | `/account/organizations` | The user's organizations, choosing the one to work in, members, new organization |
 | `/admin/users` | Administrators: search, disable, administrator flag, reset link, application-wide roles |
 | `/admin/roles` | Administrators: roles and their permissions |
+| `/admin/impersonations` | Administrators: audit trail of impersonations |
+
+With impersonation on, `/admin/users` offers "View as" on enabled users who are not administrators, and
+`/account/organizations` on the members of the shown organization; both ask for the reason. Put
+`<ImpersonationBanner />` in the layout, above the body: while the user views as someone, it says who they view as
+and who they really are, with a button that stops (`StoppedPath`, `/` by default). It renders nothing otherwise.
+`ImpersonationClaims.ReadActor` reads the actor for any other display.
 
 ## Demo
 

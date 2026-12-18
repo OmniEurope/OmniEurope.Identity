@@ -22,6 +22,8 @@ public sealed class OptionsValidationTests
     [InlineData("reset-path-relative", "Email.ResetPasswordPath")]
     [InlineData("confirm-path-relative", "Email.ConfirmEmailPath")]
     [InlineData("public-base-url-not-http", "Email.PublicBaseUrl")]
+    [InlineData("impersonation-under-a-minute", "Impersonation.Duration")]
+    [InlineData("impersonation-above-maximum", "Impersonation.Duration")]
     public async Task Startup_refuses_each_invalid_value_with_its_own_message(string invalid, string expected)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -71,6 +73,8 @@ public sealed class OptionsValidationTests
         ["reset-path-relative"] = options => options.Email.ResetPasswordPath = "reset?token=",
         ["confirm-path-relative"] = options => options.Email.ConfirmEmailPath = "confirm?token=",
         ["public-base-url-not-http"] = options => options.Email.PublicBaseUrl = "ftp://files.example.test",
+        ["impersonation-under-a-minute"] = options => options.Impersonation.Duration = TimeSpan.FromSeconds(59),
+        ["impersonation-above-maximum"] = options => options.Impersonation.Duration = IdentityImpersonationOptions.MaximumDuration + TimeSpan.FromSeconds(1),
     };
 
     private static void Break(OmniIdentityOptions options, string invalid)

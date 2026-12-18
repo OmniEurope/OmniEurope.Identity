@@ -50,4 +50,7 @@ public static class IdentityErrorCodes
 
     /// <summary>The change would leave the organization without any owner.</summary>
     public const string LastOwner = "last_owner";
+
+    /// <summary>The action is refused while viewing the application as another user (password, authenticator, profile, administration).</summary>
+    public const string ImpersonationRestricted = "impersonation_restricted";
 }

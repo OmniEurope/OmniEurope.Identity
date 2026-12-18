@@ -27,6 +27,7 @@ public static class IdentityClientServiceCollectionExtensions
         services.TryAddScoped<IdentityApiClient>();
         services.TryAddScoped<IdentityAdminClient>();
         services.TryAddScoped<IdentityOrganizationClient>();
+        services.TryAddScoped<IdentityImpersonationClient>();
         services.TryAddScoped<AuthenticationStateProvider, IdentityAuthenticationStateProvider>();
         services.AddAuthorizationCore(authorization => authorization.AddPolicy(
             IdentityClientPolicies.Administrator,

@@ -7,14 +7,17 @@ using OmniEurope.Identity.Data;
 
 namespace OmniEurope.Identity.Internal;
 
-/// <summary>Signs access tokens (JWT, HMAC SHA-256).</summary>
+/// <summary>
+/// Signs access tokens (JWT, HMAC SHA-256). During an impersonation the token describes the target and carries the real user in the
+/// RFC 8693 <c>act</c> claim and the impersonation identifier, so the application and the audit trail always know who really acts.
+/// </summary>
 internal sealed class AccessTokenIssuer(IOptions<OmniIdentityOptions> options, TimeProvider time)
 {
     private readonly JsonWebTokenHandler handler = new() { SetDefaultTimesOnTokenCreation = false };
 
     public static SymmetricSecurityKey CreateKey(IdentityJwtOptions jwt) => new(Encoding.UTF8.GetBytes(jwt.SigningKey ?? string.Empty));
 
-    public (string Token, DateTimeOffset ExpiresAt) Issue(OmniUser user, Guid sessionId)
+    public (string Token, DateTimeOffset ExpiresAt) Issue(OmniUser user, Guid sessionId, ImpersonationGrant? impersonation = null)
     {
         var jwt = options.Value.Jwt;
         var now = time.GetUtcNow();
@@ -30,6 +33,17 @@ internal sealed class AccessTokenIssuer(IOptions<OmniIdentityOptions> options, T
         if (user.IsAdministrator)
         {
             claims[IdentityClaimTypes.Administrator] = "true";
+        }
+
+        if (impersonation is not null)
+        {
+            claims[IdentityClaimTypes.Actor] = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                [IdentityClaimTypes.UserId] = impersonation.Actor.Id.ToString(),
+                [IdentityClaimTypes.Email] = impersonation.Actor.Email,
+                [IdentityClaimTypes.Name] = impersonation.Actor.DisplayName,
+            };
+            claims[IdentityClaimTypes.Impersonation] = impersonation.Id.ToString();
         }
 
         var descriptor = new SecurityTokenDescriptor

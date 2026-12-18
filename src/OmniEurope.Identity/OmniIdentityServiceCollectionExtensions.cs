@@ -71,6 +71,11 @@ public static class OmniIdentityServiceCollectionExtensions
         services.AddScoped<RoleService>();
         services.AddScoped<ResourceGrantService>();
         services.AddScoped<OrganizationService>();
+        services.AddScoped<OrganizationRights>();
+        services.AddScoped<ImpersonationPolicy>();
+        services.AddScoped<ImpersonationLog>();
+        services.AddScoped<SessionAccessTokens>();
+        services.AddScoped<ImpersonationService>();
         services.AddScoped<SessionCleaner>();
         services.AddScoped<CurrentOrganization>();
         services.AddScoped<ICurrentOrganization>(provider => provider.GetRequiredService<CurrentOrganization>());
