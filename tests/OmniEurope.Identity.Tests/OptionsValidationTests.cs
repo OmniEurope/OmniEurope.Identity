@@ -54,26 +54,32 @@ public sealed class OptionsValidationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    private static readonly Dictionary<string, Action<OmniIdentityOptions>> Breakers = new()
+    {
+        ["minimum-length-zero"] = options => options.Passwords.MinimumLength = 0,
+        ["minimum-length-above-maximum"] = options => options.Passwords.MinimumLength = IdentityPasswordOptions.MaximumLength + 1,
+        ["max-failed-attempts-zero"] = options => options.Lockout.MaxFailedAttempts = 0,
+        ["permit-limit-zero"] = options => options.RateLimiting.PermitLimit = 0,
+        ["cookie-name-blank"] = options => options.Sessions.CookieName = " ",
+        ["table-prefix-null"] = options => options.TablePrefix = null!,
+        ["issuer-blank"] = options => options.Jwt.Issuer = " ",
+        ["audience-blank"] = options => options.Jwt.Audience = string.Empty,
+        ["access-token-lifetime-zero"] = options => options.Jwt.AccessTokenLifetime = TimeSpan.Zero,
+        ["cleanup-interval-negative"] = options => options.Sessions.CleanupInterval = TimeSpan.FromMinutes(-1),
+        ["clock-skew-negative"] = options => options.Jwt.ClockSkew = TimeSpan.FromSeconds(-1),
+        ["retention-negative"] = options => options.Sessions.Retention = TimeSpan.FromDays(-1),
+        ["reset-path-relative"] = options => options.Email.ResetPasswordPath = "reset?token=",
+        ["confirm-path-relative"] = options => options.Email.ConfirmEmailPath = "confirm?token=",
+        ["public-base-url-not-http"] = options => options.Email.PublicBaseUrl = "ftp://files.example.test",
+    };
+
     private static void Break(OmniIdentityOptions options, string invalid)
     {
-        switch (invalid)
+        if (!Breakers.TryGetValue(invalid, out var breaker))
         {
-            case "minimum-length-zero": options.Passwords.MinimumLength = 0; break;
-            case "minimum-length-above-maximum": options.Passwords.MinimumLength = IdentityPasswordOptions.MaximumLength + 1; break;
-            case "max-failed-attempts-zero": options.Lockout.MaxFailedAttempts = 0; break;
-            case "permit-limit-zero": options.RateLimiting.PermitLimit = 0; break;
-            case "cookie-name-blank": options.Sessions.CookieName = " "; break;
-            case "table-prefix-null": options.TablePrefix = null!; break;
-            case "issuer-blank": options.Jwt.Issuer = " "; break;
-            case "audience-blank": options.Jwt.Audience = string.Empty; break;
-            case "access-token-lifetime-zero": options.Jwt.AccessTokenLifetime = TimeSpan.Zero; break;
-            case "cleanup-interval-negative": options.Sessions.CleanupInterval = TimeSpan.FromMinutes(-1); break;
-            case "clock-skew-negative": options.Jwt.ClockSkew = TimeSpan.FromSeconds(-1); break;
-            case "retention-negative": options.Sessions.Retention = TimeSpan.FromDays(-1); break;
-            case "reset-path-relative": options.Email.ResetPasswordPath = "reset?token="; break;
-            case "confirm-path-relative": options.Email.ConfirmEmailPath = "confirm?token="; break;
-            case "public-base-url-not-http": options.Email.PublicBaseUrl = "ftp://files.example.test"; break;
-            default: throw new ArgumentOutOfRangeException(nameof(invalid), invalid, "Unknown case.");
+            throw new ArgumentOutOfRangeException(nameof(invalid), invalid, "Unknown case.");
         }
+
+        breaker(options);
     }
 }

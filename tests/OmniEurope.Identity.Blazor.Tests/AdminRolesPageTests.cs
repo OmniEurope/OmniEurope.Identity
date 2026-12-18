@@ -228,43 +228,73 @@ public sealed class AdminRolesPageTests : BunitContext
         Task<HttpResponseMessage>? pendingSave = null)
     {
         AdminPageServer? server = null;
-        server = AdminPageServer.Wire(this, (method, path, request) =>
+        server = AdminPageServer.Wire(this, (method, path, _) =>
         {
             if (path == IdentityRoutes.Permissions)
             {
                 return Task.FromResult(permissions?.Invoke() ?? FakeIdentityServer.Json(new List<string> { "notes.read", "notes.write" }));
             }
 
-            if (path == IdentityRoutes.Roles && method == HttpMethod.Get)
+            if (path == IdentityRoutes.Roles)
             {
-                return Task.FromResult(list?.Invoke() ?? FakeIdentityServer.Json(_roles.ToList()));
+                return ServeRoles(server!, method, list, save, pendingSave);
             }
 
-            if (path == IdentityRoutes.Roles && method == HttpMethod.Post)
-            {
-                return pendingSave ?? Task.FromResult(save?.Invoke() ?? Created(server!.On(HttpMethod.Post, IdentityRoutes.Roles)[^1]));
-            }
-
-            var role = _roles.SingleOrDefault(candidate => path == Route(candidate));
-            if (role is not null && method == HttpMethod.Put)
-            {
-                return Task.FromResult(save?.Invoke() ?? Updated(role, server!.On(HttpMethod.Put, path)[^1]));
-            }
-
-            if (role is not null && method == HttpMethod.Delete)
-            {
-                if (delete is not null)
-                {
-                    return Task.FromResult(delete());
-                }
-
-                _roles.Remove(role);
-                return Task.FromResult(AdminPageServer.NoContent());
-            }
-
-            return Task.FromResult(AdminPageServer.NotFound());
+            return ServeRole(server!, method, path, save, delete);
         });
         return server;
+    }
+
+    private Task<HttpResponseMessage> ServeRoles(
+        AdminPageServer server,
+        HttpMethod method,
+        Func<HttpResponseMessage?>? list,
+        Func<HttpResponseMessage>? save,
+        Task<HttpResponseMessage>? pendingSave)
+    {
+        if (method == HttpMethod.Get)
+        {
+            return Task.FromResult(list?.Invoke() ?? FakeIdentityServer.Json(_roles.ToList()));
+        }
+
+        if (method == HttpMethod.Post)
+        {
+            return pendingSave ?? Task.FromResult(save?.Invoke() ?? Created(server.On(HttpMethod.Post, IdentityRoutes.Roles)[^1]));
+        }
+
+        return Task.FromResult(AdminPageServer.NotFound());
+    }
+
+    private Task<HttpResponseMessage> ServeRole(
+        AdminPageServer server,
+        HttpMethod method,
+        string path,
+        Func<HttpResponseMessage>? save,
+        Func<HttpResponseMessage>? delete)
+    {
+        var role = _roles.SingleOrDefault(candidate => path == Route(candidate));
+        if (role is null)
+        {
+            return Task.FromResult(AdminPageServer.NotFound());
+        }
+
+        if (method == HttpMethod.Put)
+        {
+            return Task.FromResult(save?.Invoke() ?? Updated(role, server.On(HttpMethod.Put, path)[^1]));
+        }
+
+        if (method != HttpMethod.Delete)
+        {
+            return Task.FromResult(AdminPageServer.NotFound());
+        }
+
+        if (delete is not null)
+        {
+            return Task.FromResult(delete());
+        }
+
+        _roles.Remove(role);
+        return Task.FromResult(AdminPageServer.NoContent());
     }
 
     private HttpResponseMessage Created(RecordedRequest request)
