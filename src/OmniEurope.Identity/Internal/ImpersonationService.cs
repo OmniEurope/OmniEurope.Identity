@@ -30,8 +30,9 @@ internal sealed class ImpersonationService(
             return IdentityErrors.FeatureDisabled;
         }
 
-        // An actor who may view as nobody gets the same refusal whatever it sends, before any user or organization is looked up, so the
-        // answers never tell which accounts or organizations exist.
+        // An actor who may view as nobody (neither an administrator nor, when the host allows organization managers, a manager of an
+        // organization) gets the same refusal whatever it sends, before any user or organization is looked up, so the answers never tell
+        // which accounts or organizations exist.
         var administrator = await authorization.IsAdministratorAsync(actorId, cancellationToken).ConfigureAwait(false);
         if (!administrator && !await MayManageAnyAsync(actorId, cancellationToken).ConfigureAwait(false))
         {
@@ -156,8 +157,10 @@ internal sealed class ImpersonationService(
             expired ? ImpersonationEndReasons.Expired : impersonation.EndReason);
     }
 
+    // An organization manager may view as someone only when the host allowed organization managers to.
     private async Task<bool> MayManageAnyAsync(Guid actorId, CancellationToken cancellationToken) =>
-        options.Value.Organizations.Enabled && await rights.ManagesAnyAsync(actorId, cancellationToken).ConfigureAwait(false);
+        options.Value.Impersonation.AllowOrganizationManagers && options.Value.Organizations.Enabled
+            && await rights.ManagesAnyAsync(actorId, cancellationToken).ConfigureAwait(false);
 
     private static string? Truncate(string? ipAddress) =>
         ipAddress is { Length: > MaximumIpAddressLength } ? ipAddress[..MaximumIpAddressLength] : ipAddress;

@@ -6,8 +6,8 @@ README, section "Impersonation".
 
 ## Assets and actors
 
-- **Actor**: the signed-in user who starts the impersonation. An administrator of the application, or a member who
-  manages an organization.
+- **Actor**: the signed-in user who starts the impersonation. An administrator of the application, or, only when the
+  host turns `Impersonation.AllowOrganizationManagers` on, a member who manages an organization.
 - **Target**: the user viewed as. Their data becomes readable and writable by the actor through the application's own
   routes for the duration.
 - **Audit trail**: the `impersonations` table, the only record of who viewed as whom, when and why.
@@ -22,13 +22,20 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
   actor comes from the signed access token and the session row, never from the request body.
 - The policy runs on the server at every start and again at every token renewal:
   - nobody views as themselves, as a disabled account or as an administrator;
-  - an organization manager views only members of an organization they manage, only with organizations enabled,
+  - by default only administrators view as someone: any user may create an organization and add an existing account
+    to it by e-mail without that account's consent, so letting its managers view as its members would let anyone view
+    as any non-administrator. An organization manager views as nobody unless the host turns
+    `Impersonation.AllowOrganizationManagers` on, which it should do only when organizations and their members are
+    created or vetted by the application itself;
+  - with that opt-in, an organization manager views only members of an organization they manage, only with organizations enabled,
     and only a target that is neither an owner nor a manager in any of its organizations, whose organizations are
     all managed by the actor, and whose permissions (roles, and in resource mode grants) are all held by the actor
     in the same scope;
   - an administrator views any other non-administrator, inside the named organization when one is given.
-- A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right) ends
-  the impersonation (`no_longer_allowed`) and gives the actor's own token back.
+- A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right, the host
+  withdrew the opt-in for organization managers) ends the impersonation (`no_longer_allowed`) and gives the actor's own
+  token back. Withdrawing the opt-in (and restarting the host) also refuses at once every token of an impersonation an
+  organization manager started, as recorded in its audit row (`StartedByAdministrator`).
 - While viewing as someone, the routes that change the account itself (profile, password, authenticator), starting
   another impersonation, reading the audit trail, creating an organization, adding or removing a member or changing a
   member's roles, and every `admin/*` route answer 403 `impersonation_restricted`. An application marks its own
@@ -61,11 +68,12 @@ A host could need to stop every impersonation at once, for example after a suspe
 
 An actor could use the start route to learn which accounts or organizations exist.
 
-- An actor who is neither an administrator nor a manager of at least one organization (and nobody but an
-  administrator when organizations are off) gets the same 403 `forbidden` whatever the request names, before any user
-  or organization is looked up and before the request is validated.
-- Managing an organization is no high bar: by default any user may create one (`Organizations.AnyUserCanCreate`) and
-  manages it at once. An organization manager's request is therefore answered in an order that never depends on an
+- An actor who is not an administrator gets the same 403 `forbidden` whatever the request names, before any user or
+  organization is looked up and before the request is validated: by default, and when organizations are off, nobody
+  else may view as someone; with `Impersonation.AllowOrganizationManagers` on, the same holds for an actor who manages
+  no organization.
+- With that opt-in, managing an organization is no high bar: by default any user may create one
+  (`Organizations.AnyUserCanCreate`) and manages it at once. An organization manager's request is therefore answered in an order that never depends on an
   account outside the organization it names. First the organization: one it does not manage, or that does not exist,
   is 403 `forbidden` whoever is named. Then the target, looked up only as a member of that organization: an unknown id
   and an account that is not a member are the same 404 `not_found` ("No such member."). Only then the target itself:

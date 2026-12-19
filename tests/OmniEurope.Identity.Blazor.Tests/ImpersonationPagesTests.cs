@@ -94,6 +94,30 @@ public sealed class ImpersonationPagesTests : BunitContext
     }
 
     [Fact]
+    public void Organizations_offers_no_view_as_to_a_manager_who_is_not_an_administrator_unless_the_server_allows_managers()
+    {
+        var server = Serve(impersonation: true, administrator: false);
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
+        Button(Row(page, "Acme"), "Members").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
+    }
+
+    [Fact]
+    public void Organizations_offers_view_as_to_a_manager_who_is_not_an_administrator_when_the_server_allows_managers()
+    {
+        Serve(impersonation: true, administrator: false, managers: true);
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        Button(Row(page, "Acme"), "Members").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));
+    }
+
+    [Fact]
     public void Organizations_offers_no_view_as_when_the_server_turned_it_off()
     {
         var server = Serve(impersonation: false);
@@ -163,15 +187,17 @@ public sealed class ImpersonationPagesTests : BunitContext
         new(Guid.NewGuid(), Guid.NewGuid(), "admin@example.test", Guid.NewGuid(), $"{target}@example.test", organization, Reason, ip,
             Started, Started.AddMinutes(30), endedAt, reason);
 
-    private AdminPageServer Serve(bool impersonation, Func<HttpResponseMessage>? audit = null, string self = "admin") =>
+    private AdminPageServer Serve(
+        bool impersonation, Func<HttpResponseMessage>? audit = null, string self = "admin", bool administrator = true, bool managers = false) =>
         AdminPageServer.Wire(this, (method, path) => path switch
         {
-            IdentityRoutes.Features => FakeIdentityServer.Json(new IdentityFeatures(true, false, false, true, IdentityAuthorizationMode.Roles, true, 10, impersonation)),
+            IdentityRoutes.Features => FakeIdentityServer.Json(
+                new IdentityFeatures(true, false, false, true, IdentityAuthorizationMode.Roles, true, 10, impersonation) { ImpersonationByOrganizationManagers = managers }),
             IdentityRoutes.Users => FakeIdentityServer.Json(new PagedResult<UserSummary>([Admin, Gone, Bob], 3)),
             IdentityRoutes.Roles => FakeIdentityServer.Json(new List<RoleSummary> { Reader }),
             IdentityRoutes.Organizations => FakeIdentityServer.Json(new List<OrganizationMembership> { Acme, Globex }),
             IdentityRoutes.Impersonations => audit!(),
             _ when path.EndsWith("/members", StringComparison.Ordinal) => FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Carol, Dan }),
             _ => AdminPageServer.NotFound(),
-        }, self);
+        }, self, administrator);
 }

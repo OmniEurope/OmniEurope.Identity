@@ -29,6 +29,10 @@ internal sealed class IdentityFeatureState(IOptions<OmniIdentityOptions> options
             value.AuthorizationMode,
             value.TwoFactor.Enabled,
             value.Passwords.MinimumLength,
-            value.Impersonation.Enabled);
+            value.Impersonation.Enabled)
+        {
+            ImpersonationByOrganizationManagers = value.Impersonation.Enabled && value.Impersonation.AllowOrganizationManagers
+                && value.Organizations.Enabled,
+        };
     }
 }

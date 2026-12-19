@@ -7,8 +7,9 @@ project uses Semantic Versioning.
 
 ### Added
 
-- Impersonation (off by default, `Impersonation.Enabled`): an administrator, or a member who manages an organization,
-  views the application as another user with less or equal rights. Routes `POST impersonation`,
+- Impersonation (off by default, `Impersonation.Enabled`): an administrator views the application as another user
+  with less or equal rights; a member who manages an organization can too, as a member of that organization, only when
+  the host also turns `Impersonation.AllowOrganizationManagers` on (off by default). Routes `POST impersonation`,
   `POST impersonation/stop` and `GET impersonations` (audit trail); the impersonation token carries the actor in the
   RFC 8693 `act` claim and the impersonation id in `oe_imp`; the policy is checked on the server at the start and at
   every renewal; it ends on stop, sign-out, session revocation or expiry (`Impersonation.Duration`, 30 minutes by
@@ -22,6 +23,9 @@ project uses Semantic Versioning.
   manage the members of the organization; `GET organizations` and the profile set it. The Blazor organizations page
   offers "View as" only in the organizations the user manages.
 - Contracts: `ImpersonationEndReasons.Disabled` (`disabled`), the end of an impersonation the host turned off.
+- Contracts: `IdentityFeatures.ImpersonationByOrganizationManagers` (an init property, not a constructor parameter)
+  tells whether organization managers may view as their members; the Blazor organizations page offers "View as" to a
+  user who is not an administrator only when it is true.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one
   justified gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.
 
@@ -46,14 +50,21 @@ project uses Semantic Versioning.
 
 ### Security
 
+- Server: impersonation is reserved to administrators by default. Any user can create an organization and add an
+  existing account to it by e-mail without that account's consent, so letting organization managers view as their
+  members let anyone view as any account that is not an administrator. Organization managers now view as nobody
+  unless the host turns `Impersonation.AllowOrganizationManagers` on; with it on, only as members of an organization
+  they manage. Withdrawing the option refuses at once the tokens of the impersonations managers started and their next
+  renewal ends them (`no_longer_allowed`).
 - Server: while an impersonation runs on a session, the actor's ordinary access tokens of that session are refused,
   and an impersonation token is refused as soon as its impersonation ends.
 - Server: turning `Impersonation.Enabled` off is a kill switch: every running impersonation token is refused at once and
   the actor's next renewal ends the impersonation as `disabled`.
 - Server: `POST impersonation` answers the same 403 `forbidden`, before any user or organization lookup and before
-  validating the request, to an actor who is neither an administrator nor a manager of any organization.
-- Server: `POST impersonation` tells an organization manager nothing about accounts outside the organization it names
-  (any user may create an organization by default, and manages it): an organization it does not manage, or that does
+  validating the request, to an actor who is not an administrator, unless organization managers are allowed and the
+  actor manages an organization.
+- Server: with organization managers allowed, `POST impersonation` tells an organization manager nothing about
+  accounts outside the organization it names (any user may create an organization by default, and manages it): an organization it does not manage, or that does
   not exist, is 403 `forbidden` whoever is named; inside it, an unknown id and an account that is not a member are the
   same 404 `not_found` ("No such member."); a member it may not view as (administrator, disabled, owner or manager,
   holding more than the manager) is 403 `forbidden` whatever the reason. Administrators keep the precise answers.

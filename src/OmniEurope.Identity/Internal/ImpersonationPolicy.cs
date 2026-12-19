@@ -10,7 +10,8 @@ namespace OmniEurope.Identity.Internal;
 /// <list type="bullet">
 /// <item>nobody views as themselves, as a disabled account, or as an administrator of the whole application;</item>
 /// <item>an administrator of the whole application views as anyone else; when it names an organization, the target must belong to it;</item>
-/// <item>an organization manager names an organization it manages and the target must belong to it. The target must hold no more than the
+/// <item>an organization manager views as nobody unless the host turned <see cref="IdentityImpersonationOptions.AllowOrganizationManagers"/> on;
+/// then it names an organization it manages and the target must belong to it. The target must hold no more than the
 /// manager: every organization the target belongs to is one the manager manages and the target neither owns nor manages, and, in the modes
 /// that read them, every permission the target holds through its roles (per organization and application-wide) and every resource grant of
 /// the target is held by the manager too. Viewing as the target therefore never opens anything the manager could not reach itself.</item>
@@ -63,9 +64,11 @@ internal sealed class ImpersonationPolicy(
 
     private async Task<Outcome<OmniUser>> CheckForManagerAsync(Guid actorId, Guid targetId, Guid? organizationId, CancellationToken cancellationToken)
     {
-        // Only an administrator works without an organization, and only organizations give a manager any authority over others. Nothing
-        // about the target is read before the actor is known to manage the organization it names.
-        if (organizationId is not { } scope || !options.Value.Organizations.Enabled
+        // Organization managers view as someone only when the host allowed it; only an administrator works without an organization, and
+        // only organizations give a manager any authority over others. Nothing about the target is read before the actor is known to
+        // manage the organization it names.
+        var value = options.Value;
+        if (!value.Impersonation.AllowOrganizationManagers || organizationId is not { } scope || !value.Organizations.Enabled
             || !await rights.ManagesAsync(actorId, scope, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.Forbidden;

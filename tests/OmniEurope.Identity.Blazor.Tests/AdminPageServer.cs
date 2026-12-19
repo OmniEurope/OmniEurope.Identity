@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace OmniEurope.Identity.Blazor.Tests;
 
 /// <summary>
-/// Wires the identity client of a bUnit context to a fake server signed in as an administrator: the session refresh is answered,
+/// Wires the identity client of a bUnit context to a fake server signed in as an administrator (or as a plain user): the session refresh is answered,
 /// every other request goes to the route function of the test, keyed by method and path below the identity prefix.
 /// </summary>
 internal sealed class AdminPageServer
@@ -14,10 +14,10 @@ internal sealed class AdminPageServer
 
     private readonly Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> _route;
 
-    private AdminPageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route, string userId)
+    private AdminPageServer(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route, string userId, bool administrator)
     {
         _route = route;
-        var token = TestTokens.For(userId, "Admin", "admin@example.test", administrator: true);
+        var token = TestTokens.For(userId, "Admin", "admin@example.test", administrator);
         Server = new FakeIdentityServer((request, _) =>
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -38,11 +38,13 @@ internal sealed class AdminPageServer
     public ConcurrentQueue<string> Queries { get; } = new();
 
     public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route) =>
-        new(context, route, "admin");
+        new(context, route, "admin", administrator: true);
 
-    /// <param name="userId">The subject of the signed-in administrator's token.</param>
-    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route, string userId = "admin") =>
-        new(context, (method, path, _) => Task.FromResult(route(method, path)), userId);
+    /// <param name="userId">The subject of the signed-in user's token.</param>
+    /// <param name="administrator">False to sign in a user who is not an administrator of the whole application.</param>
+    public static AdminPageServer Wire(
+        BunitContext context, Func<HttpMethod, string, HttpResponseMessage> route, string userId = "admin", bool administrator = true) =>
+        new(context, (method, path, _) => Task.FromResult(route(method, path)), userId, administrator);
 
     public int Count(string call) => Queries.Count(query => query == call);
 

@@ -107,10 +107,12 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
-        // "View as" is offered on the other members of the organizations the user manages once the feature is on; the server still decides
-        // who may view as whom.
-        _impersonationEnabled = (await Api.GetFeaturesAsync()).Value?.ImpersonationEnabled == true;
+        // "View as" is offered on the other members of the organizations the user manages once the feature is on, to an administrator, or to
+        // an organization manager when the server allows organization managers to; the server still decides who may view as whom.
+        var features = (await Api.GetFeaturesAsync()).Value;
         _user = AccessTokenClaims.ToPrincipal(await Session.GetAccessTokenAsync());
+        _impersonationEnabled = features?.ImpersonationEnabled == true
+            && (features.ImpersonationByOrganizationManagers || _user.HasClaim(IdentityClientPolicies.ClaimType, IdentityClientPolicies.AdministratorClaimValue));
     }
 
     private async Task LoadAsync()

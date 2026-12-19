@@ -12,8 +12,22 @@ public static class ImpersonationActions
     public const string Reason = "Support ticket 42: the user cannot see the reports.";
     public const string WhoAmI = "/app/who-am-i";
 
-    /// <summary>A host with impersonation on and organizations on, in the given mode, with an endpoint that echoes user and actor.</summary>
-    public static HostSettings Settings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) => new()
+    /// <summary>
+    /// A host with impersonation on for administrators and, through the explicit opt-in, for organization managers too, organizations on,
+    /// in the given mode, with an endpoint that echoes user and actor. <see cref="AdministratorsOnlySettings"/> keeps the package default.
+    /// </summary>
+    public static HostSettings Settings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) =>
+        AdministratorsOnlySettings(mode, options =>
+        {
+            options.Impersonation.AllowOrganizationManagers = true;
+            more?.Invoke(options);
+        });
+
+    /// <summary>
+    /// A host with impersonation on and organizations on, organization managers left at the package default (not allowed), in the given
+    /// mode, with an endpoint that echoes user and actor.
+    /// </summary>
+    public static HostSettings AdministratorsOnlySettings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) => new()
     {
         Identity = options =>
         {
