@@ -1,19 +1,19 @@
-# OmniEurope.Identity
+# LyraEuropa.Identity
 
 Accounts, sign-in, sessions, two-factor sign-in, optional organizations, roles and resource permissions for
 ASP.NET Core and Blazor WebAssembly, in three packages that share one version.
 
 | Package | Content | Used by |
 | --- | --- | --- |
-| `OmniEurope.Identity` | Server: accounts, password hashing, access tokens, rotated session cookie, authenticator codes, organizations, roles and resource permissions, EF Core storage, minimal API endpoints | the ASP.NET Core back end |
-| `OmniEurope.Identity.Blazor` | Client: typed API clients, authentication state, single-flight token renewal, navigation guard, unstyled account and administration pages | the Blazor WebAssembly front end |
-| `OmniEurope.Identity.Contracts` | Requests, responses, routes, error codes and claim types, no dependency | both |
+| `LyraEuropa.Identity` | Server: accounts, password hashing, access tokens, rotated session cookie, authenticator codes, organizations, roles and resource permissions, EF Core storage, minimal API endpoints | the ASP.NET Core back end |
+| `LyraEuropa.Identity.Blazor` | Client: typed API clients, authentication state, single-flight token renewal, navigation guard, unstyled account and administration pages | the Blazor WebAssembly front end |
+| `LyraEuropa.Identity.Contracts` | Requests, responses, routes, error codes and claim types, no dependency | both |
 
 The front end never references the server package, so no database or hashing code reaches the browser.
 
 ## Status
 
-Version 1.0.0 is the first release. Changes made since then are listed under `Unreleased` in
+Version 1.0.0 is the first release. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Security model
@@ -43,19 +43,19 @@ Version 1.0.0 is the first release. Changes made since then are listed under `Un
 
 Passwords, tokens, recovery codes and authenticator secrets are never logged.
 
-## Server (`OmniEurope.Identity`)
+## Server (`LyraEuropa.Identity`)
 
 ### Registration
 
 ```csharp
-using OmniEurope.Identity;
-using OmniEurope.Identity.DependencyInjection; // AddOmniIdentity
-using OmniEurope.Identity.Routing; // MapOmniIdentity
+using LyraEuropa.Identity;
+using LyraEuropa.Identity.DependencyInjection; // AddLyraIdentity
+using LyraEuropa.Identity.Routing; // MapLyraIdentity
 
-// The application's own context: call modelBuilder.ApplyOmniIdentityModel() in OnModelCreating.
+// The application's own context: call modelBuilder.ApplyLyraIdentityModel() in OnModelCreating.
 builder.Services.AddDbContext<AppDbContext>(db => db.UseNpgsql(connectionString));
 builder.Services.AddSingleton<IIdentityEmailSender, AppEmailSender>(); // confirmation is then required, see Bootstrap administrators
-builder.Services.AddOmniIdentity<AppDbContext>(options =>
+builder.Services.AddLyraIdentity<AppDbContext>(options =>
 {
     options.Jwt.SigningKey = builder.Configuration["Identity:SigningKey"]; // at least 32 bytes, kept out of source control
     options.AuthorizationMode = IdentityAuthorizationMode.Roles;
@@ -65,10 +65,10 @@ builder.Services.AddOmniIdentity<AppDbContext>(options =>
 });
 
 // Or the ready-made context holding only the identity tables:
-builder.Services.AddOmniIdentity(db => db.UseSqlite(connectionString), options => { /* same options */ });
+builder.Services.AddLyraIdentity(db => db.UseSqlite(connectionString), options => { /* same options */ });
 
 var app = builder.Build();
-app.MapOmniIdentity(); // every route of IdentityRoutes below /api/identity
+app.MapLyraIdentity(); // every route of IdentityRoutes below /api/identity
 app.MapGet("/projects", ListProjects).RequireIdentityPermission("project.read");
 ```
 
@@ -93,7 +93,7 @@ The confirmation link needs the password of the account too (`ConfirmEmailReques
 lockout; a wrong one answers 400 `invalid_credentials` and leaves the link usable): someone who registered another
 person's address with their own password cannot have it confirmed, or promoted, by the owner of the mailbox clicking
 the link. That owner takes the account over with a password reset instead.
-Each account is promoted at most once (`OmniUser.BootstrapAppliedAt`): an administrator flag removed later stays
+Each account is promoted at most once (`LyraUser.BootstrapAppliedAt`): an administrator flag removed later stays
 removed. Because whoever registers an address first owns the account, the list needs either required confirmation
 (an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
 with registration closed, an account the application creates itself must have `EmailConfirmed` set to be promoted.
@@ -271,13 +271,13 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   authenticator, starting another impersonation, reading the audit trail, creating an organization, adding or removing
   a member or changing a member's roles, and every `admin/*` route. Mark the
   application's own sensitive routes (keys, credentials, payment details) with `RequireNoImpersonation()` (namespace
-  `OmniEurope.Identity.Routing`).
+  `LyraEuropa.Identity.Routing`).
 - **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
   organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
   Administrators read every row. With `AllowOrganizationManagers` on, organization managers read the rows of an
   organization they manage, without the remote address of the rows an administrator started (the reason stays visible
   to them); with it off, they get the 403 `forbidden` of any other user. Rows are never deleted by the
-  package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
+  package. Add the table to the host's migration (or `EnsureCreated`).
 
 The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
 
@@ -285,15 +285,15 @@ The threats considered and their answers are in [docs/security/impersonation-thr
 
 Rate limiting is per remote address: configure the forwarded headers middleware so the address is the client's.
 
-## Client (`OmniEurope.Identity.Blazor`)
+## Client (`LyraEuropa.Identity.Blazor`)
 
 ```csharp
-builder.Services.AddOmniIdentityClient(options =>
+builder.Services.AddLyraIdentityClient(options =>
     options.ApiBaseAddress = new Uri("https://api.example.com/"));
 
 // The application's own API client gets the bearer token and the current organization.
 builder.Services.AddHttpClient("Api", client => client.BaseAddress = new Uri("https://api.example.com/"))
-    .AddOmniIdentityBearer();
+    .AddLyraIdentityBearer();
 ```
 
 ```razor
@@ -322,7 +322,7 @@ builder.Services.AddHttpClient("Api", client => client.BaseAddress = new Uri("ht
   signed-in user without the right. The sign-in page only follows a return address that stays on the application.
 - `IdentityClientPolicies.Administrator` is registered for pages that only administrators see. It decides what the
   interface shows; the server checks every call again.
-- The session is a singleton that holds one user's token: `AddOmniIdentityClient` throws
+- The session is a singleton that holds one user's token: `AddLyraIdentityClient` throws
   `PlatformNotSupportedException` outside a browser, so it cannot be shared by every user of a Blazor Server or
   prerendering process.
 
@@ -370,8 +370,8 @@ and who they really are, with a button that stops (`StoppedPath`, `/` by default
 
 ## Testing
 
-`tests/OmniEurope.Identity.Tests` drives the server through the real HTTP pipeline on SQLite in memory;
-`tests/OmniEurope.Identity.Blazor.Tests` renders the client with bUnit. CI runs both on net10.0 and net11.0, and two
+`tests/LyraEuropa.Identity.Tests` drives the server through the real HTTP pipeline on SQLite in memory;
+`tests/LyraEuropa.Identity.Blazor.Tests` renders the client with bUnit. CI runs both on net10.0 and net11.0, and two
 gates read the coverlet Cobertura reports of the net11.0 runs, merged over both test projects:
 
 - **Coverage** (`eng/Test-Coverage.ps1`): every line and every branch of a shipped source file must run. A file listed
@@ -382,12 +382,12 @@ gates read the coverlet Cobertura reports of the net11.0 runs, merged over both 
   complexity ceiling. `eng/Test-CrapFixtures.ps1` proves that the gate rejects each kind of fault.
 
 ```powershell
-dotnet build OmniEurope.Identity.slnx -c Release
-foreach ($suite in 'OmniEurope.Identity.Tests', 'OmniEurope.Identity.Blazor.Tests') {
+dotnet build LyraEuropa.Identity.slnx -c Release
+foreach ($suite in 'LyraEuropa.Identity.Tests', 'LyraEuropa.Identity.Blazor.Tests') {
     dotnet test --project tests/$suite/$suite.csproj -c Release --framework net11.0 --no-build `
         --report-trx --results-directory artifacts/coverage/$suite --coverlet --coverlet-output-format cobertura `
-        --coverlet-include '[OmniEurope.Identity]*' --coverlet-include '[OmniEurope.Identity.Contracts]*' `
-        --coverlet-include '[OmniEurope.Identity.Blazor]*'
+        --coverlet-include '[LyraEuropa.Identity]*' --coverlet-include '[LyraEuropa.Identity.Contracts]*' `
+        --coverlet-include '[LyraEuropa.Identity.Blazor]*'
 }
 ./eng/Test-Coverage.ps1 -CoverageRoot artifacts/coverage
 ./eng/Test-Crap.ps1 -CoverageRoot artifacts/coverage

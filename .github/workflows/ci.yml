@@ -24,38 +24,38 @@ jobs:
           dotnet-version: 10.0.x
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore OmniEurope.Identity.slnx
+        run: dotnet restore LyraEuropa.Identity.slnx
       - name: Build
         # Directory.Build.props sets TreatWarningsAsErrors: any warning fails this step.
-        run: dotnet build OmniEurope.Identity.slnx --configuration Release --no-restore
+        run: dotnet build LyraEuropa.Identity.slnx --configuration Release --no-restore
       - name: Server tests and coverage (net11.0)
         # global.json runs dotnet test on Microsoft.Testing.Platform: the Cobertura report comes from coverlet.MTP.
         # Coverage is restricted to the three shipped assemblies; the tests themselves are not the subject.
         # The coverage and CRAP gates read the net11.0 runs: the source is the same for both frameworks (no
         # framework-specific code), so one framework measures it; the net10.0 runs below must pass on their own.
         run: >-
-          dotnet test --project tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Identity.Tests/LyraEuropa.Identity.Tests.csproj
           --framework net11.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename server.trx --results-directory artifacts/coverage/server
           --coverlet --coverlet-output-format cobertura
-          --coverlet-include "[OmniEurope.Identity]*" --coverlet-include "[OmniEurope.Identity.Contracts]*"
-          --coverlet-include "[OmniEurope.Identity.Blazor]*"
+          --coverlet-include "[LyraEuropa.Identity]*" --coverlet-include "[LyraEuropa.Identity.Contracts]*"
+          --coverlet-include "[LyraEuropa.Identity.Blazor]*"
       - name: Blazor tests and coverage (net11.0)
         run: >-
-          dotnet test --project tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Identity.Blazor.Tests/LyraEuropa.Identity.Blazor.Tests.csproj
           --framework net11.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename blazor.trx --results-directory artifacts/coverage/blazor
           --coverlet --coverlet-output-format cobertura
-          --coverlet-include "[OmniEurope.Identity]*" --coverlet-include "[OmniEurope.Identity.Contracts]*"
-          --coverlet-include "[OmniEurope.Identity.Blazor]*"
+          --coverlet-include "[LyraEuropa.Identity]*" --coverlet-include "[LyraEuropa.Identity.Contracts]*"
+          --coverlet-include "[LyraEuropa.Identity.Blazor]*"
       - name: Server tests (net10.0)
         run: >-
-          dotnet test --project tests/OmniEurope.Identity.Tests/OmniEurope.Identity.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Identity.Tests/LyraEuropa.Identity.Tests.csproj
           --framework net10.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename server-net10.trx --results-directory artifacts/tests
       - name: Blazor tests (net10.0)
         run: >-
-          dotnet test --project tests/OmniEurope.Identity.Blazor.Tests/OmniEurope.Identity.Blazor.Tests.csproj
+          dotnet test --project tests/LyraEuropa.Identity.Blazor.Tests/LyraEuropa.Identity.Blazor.Tests.csproj
           --framework net10.0 --configuration Release --no-build --no-progress
           --report-trx --report-trx-filename blazor-net10.trx --results-directory artifacts/tests
       - name: Verify test results
@@ -85,9 +85,9 @@ jobs:
         run: ./eng/Test-Crap.ps1 -CoverageRoot artifacts/coverage
       - name: Pack
         run: |
-          dotnet pack src/OmniEurope.Identity.Contracts/OmniEurope.Identity.Contracts.csproj --configuration Release --no-build --output artifacts/packages
-          dotnet pack src/OmniEurope.Identity/OmniEurope.Identity.csproj --configuration Release --no-build --output artifacts/packages
-          dotnet pack src/OmniEurope.Identity.Blazor/OmniEurope.Identity.Blazor.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/LyraEuropa.Identity.Contracts/LyraEuropa.Identity.Contracts.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/LyraEuropa.Identity/LyraEuropa.Identity.csproj --configuration Release --no-build --output artifacts/packages
+          dotnet pack src/LyraEuropa.Identity.Blazor/LyraEuropa.Identity.Blazor.csproj --configuration Release --no-build --output artifacts/packages
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: nuget-package

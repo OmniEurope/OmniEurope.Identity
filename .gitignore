@@ -17,3 +17,6 @@ coverage/
 
 # Demo database and key ring
 App_Data*/
+
+# Local planning files, never published
+/docs/plans/
