@@ -31,12 +31,15 @@ public sealed class IdentityOrganizationClient
     public Task<IdentityCallResult<List<OrganizationMemberSummary>>> ListMembersAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
         _transport.SendAsync<List<OrganizationMemberSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get, Members(organizationId), null, cancellationToken);
 
-    /// <summary>Adds an existing user to an organization.</summary>
+    /// <summary>
+    /// Adds the account that uses an address to an organization, or replaces the roles of a member. The server answers the same whether
+    /// or not an account uses the address: list the members to see who was added.
+    /// </summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="request">Address of the user and roles given.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    public Task<IdentityCallResult<OrganizationMemberSummary>> AddMemberAsync(Guid organizationId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default) =>
-        _transport.SendAsync<OrganizationMemberSummary>(IdentityHttpClients.Authorized, HttpMethod.Post, Members(organizationId), request, cancellationToken);
+    public Task<IdentityCallResult> AddMemberAsync(Guid organizationId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default) =>
+        _transport.SendAsync(IdentityHttpClients.Authorized, HttpMethod.Post, Members(organizationId), request, cancellationToken);
 
     /// <summary>Removes a member from an organization.</summary>
     /// <param name="organizationId">The organization.</param>

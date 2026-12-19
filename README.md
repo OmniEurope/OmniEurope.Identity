@@ -166,9 +166,20 @@ removing one) needs an administrator, or in that organization:
 `GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
 a client can tell where to offer member management and "View as"; the server checks every request again.
 
-When e-mail confirmation is required, an account whose address is not confirmed is answered as an unknown address
-(404 `not_found`): an address nobody proved cannot join an organization. Without required confirmation an owner adds
-any account, so the address it was registered with proves nothing.
+`POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
+an address no account uses changes nothing, and so does, when e-mail confirmation is required, an account whose
+address is not confirmed (an address nobody proved cannot join an organization). The refusals that do not depend on
+the account come first and are the same for every address: 404 `not_found` for an unknown organization or role, 403
+`forbidden` for a caller who may not manage or may not hand out those roles, 400 `validation_failed` for a missing or
+malformed address. Only a member's own facts refuse afterwards (403 for an owner's roles, 409 `last_owner`), and the
+member listing shows them already. Without required confirmation an owner adds any account, so the address it was
+registered with proves nothing.
+
+The account is added without being asked, and the member listing then shows its name and address to every member:
+whoever may create an organization (any user by default, `Organizations.AnyUserCanCreate`) can therefore still learn
+whether an address has an account, and that account's display name, by adding it and reading the listing. The package
+has no invitation an account accepts first; a host for which that matters sets `AnyUserCanCreate` to false and creates
+the organizations itself. See [docs/security/organization-members.md](docs/security/organization-members.md).
 
 The member changes of one organization run one after the other: each runs in a transaction that first writes the
 organization row, so two owners removing or demoting each other at the same moment cannot both succeed. Under an
@@ -254,7 +265,8 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 - **Kill switch.** Turning `Impersonation.Enabled` off (and restarting the host) refuses every running impersonation
   token at once; the actor's next renewal ends the impersonation as `disabled` and answers the actor's own token.
   Turning `AllowOrganizationManagers` off the same way refuses at once the tokens of the impersonations organization
-  managers started; their next renewal ends them as `no_longer_allowed`. Those an administrator started keep running.
+  managers started; their next renewal ends them as `no_longer_allowed`, even when the manager became an administrator
+  since. Those an administrator started keep running.
 - **Blocked while viewing as someone** (403 `impersonation_restricted`): changing the profile, the password or the
   authenticator, starting another impersonation, reading the audit trail, creating an organization, adding or removing
   a member or changing a member's roles, and every `admin/*` route. Mark the
@@ -262,8 +274,9 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   `OmniEurope.Identity.Routing`).
 - **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
   organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
-  Administrators read every row, organization managers the rows of an organization they manage, without the remote
-  address of the rows an administrator started (the reason stays visible to them). Rows are never deleted by the
+  Administrators read every row. With `AllowOrganizationManagers` on, organization managers read the rows of an
+  organization they manage, without the remote address of the rows an administrator started (the reason stays visible
+  to them); with it off, they get the 403 `forbidden` of any other user. Rows are never deleted by the
   package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
 
 The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).

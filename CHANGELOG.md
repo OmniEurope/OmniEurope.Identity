@@ -43,6 +43,12 @@ project uses Semantic Versioning.
   `OmniEurope.Identity.Routing`; type and method names are unchanged. A host adds
   `using OmniEurope.Identity.DependencyInjection;` and `using OmniEurope.Identity.Routing;`. The root namespace no longer
   depends on the namespaces it is used by, which removes a namespace dependency cycle.
+- Server, breaking for clients: `POST organizations/{organizationId}/members` answers 204 with no body instead of 200
+  with the member, whether or not an account uses the address (an address no account uses changes nothing). A missing
+  or malformed address is 400 `validation_failed` instead of 404, and an unknown role 404 "No such role.". Blazor
+  client, breaking for source: `IdentityOrganizationClient.AddMemberAsync` returns `IdentityCallResult`; list the
+  members to see who joined. The organizations page reloads the members and says the account, if any, is now a member.
+  Update the client and server packages together.
 - Server: `POST session/refresh` without a session cookie answers 204 with no body and sets no cookie, instead of 401
   `session_expired`, so an anonymous visitor leaves no error in the browser console. A refused cookie still answers 401
   and clears it. The Blazor client reads 204 as "no session" and still accepts the 401 of a 1.0 server; a 1.0 client
@@ -55,7 +61,11 @@ project uses Semantic Versioning.
   members let anyone view as any account that is not an administrator. Organization managers now view as nobody
   unless the host turns `Impersonation.AllowOrganizationManagers` on; with it on, only as members of an organization
   they manage. Withdrawing the option refuses at once the tokens of the impersonations managers started and their next
-  renewal ends them (`no_longer_allowed`).
+  renewal ends them (`no_longer_allowed`), even when the manager became an administrator since. Without the option,
+  `GET impersonations` answers organization managers the 403 `forbidden` of any other user.
+- Server: adding an organization member no longer tells whether an address has an account (it answered 404 for an
+  unknown address and 200 for an existing one). The member listing still shows an added account and its display name:
+  see `docs/security/organization-members.md` for that limit and what a host can do about it.
 - Server: while an impersonation runs on a session, the actor's ordinary access tokens of that session are refused,
   and an impersonation token is refused as soon as its impersonation ends.
 - Server: turning `Impersonation.Enabled` off is a kill switch: every running impersonation token is refused at once and

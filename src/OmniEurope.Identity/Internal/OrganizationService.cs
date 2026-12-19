@@ -96,29 +96,21 @@ internal sealed class OrganizationService(
     }
 
     /// <summary>
-    /// Adds an account by its address, or replaces the roles of a member. When the address must be confirmed, an account whose address
-    /// is not confirmed is answered exactly as an unknown address, so the answer neither reveals it nor lets an address nobody proved
-    /// join an organization.
+    /// Adds the account that uses an address, or replaces the roles of a member. The answer is the same whether or not an account uses
+    /// the address: every refusal that does not depend on the account (the caller's rights, the address format, the roles) comes before
+    /// the account is looked up, and an address no account uses (or, when addresses must be confirmed, whose account has not confirmed
+    /// it) changes nothing and answers as a success. Only a member's own facts (an owner's roles, the last owner) refuse afterwards, and
+    /// the member listing shows them already.
     /// </summary>
-    public async Task<Outcome<OrganizationMemberSummary>> AddMemberAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
-    {
-        var added = await db.SerializedForOrganizationAsync(
-            organizationId, token => SetMemberRolesAsync(actorId, organizationId, request, token), cancellationToken).ConfigureAwait(false);
-        if (added.Error is not null)
-        {
-            return added.Error;
-        }
-
-        var members = await profiles.MembersAsync(organizationId, cancellationToken).ConfigureAwait(false);
-        return members.First(member => member.UserId == added.Value);
-    }
+    public Task<IdentityError?> AddMemberAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken) =>
+        db.SerializedForOrganizationAsync(organizationId, token => SetMemberRolesAsync(actorId, organizationId, request, token), cancellationToken);
 
     /// <summary>Removes the member, its roles and its resource grants in that organization.</summary>
     public Task<IdentityError?> RemoveMemberAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
         db.SerializedForOrganizationAsync(organizationId, token => RemoveMemberSerializedAsync(actorId, organizationId, userId, token), cancellationToken);
 
     // Runs under the organization lock: the rights of the caller and the owners left are read after any concurrent change committed.
-    private async Task<Outcome<Guid>> SetMemberRolesAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
+    private async Task<IdentityError?> SetMemberRolesAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
         if (manager.Error is not null)
@@ -126,23 +118,39 @@ internal sealed class OrganizationService(
             return manager.Error;
         }
 
-        var user = await FindUserAsync(request?.Email, cancellationToken).ConfigureAwait(false);
         var roleIds = (request?.RoleIds ?? []).Distinct().ToList();
         if (roleIds.Count > MaximumRolesPerMember)
         {
             return IdentityErrors.Validation($"A member holds at most {MaximumRolesPerMember} roles.");
         }
 
-        var roles = await db.Roles.AsNoTracking().Where(role => roleIds.Contains(role.Id)).Select(role => new { role.Id, role.IsOwnerRole })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (user is null || roles.Count != roleIds.Count)
+        if (!InputRules.IsValidEmail(request?.Email))
         {
-            return IdentityErrors.NotFound("No such user or role.");
+            return IdentityErrors.Validation("Give the e-mail address of the account to add.");
         }
 
-        var keepsOwner = roles.Exists(role => role.IsOwnerRole);
-        var refused = await CheckAssignableAsync(manager.Value!, actorId, organizationId, roleIds, keepsOwner, cancellationToken).ConfigureAwait(false)
-            ?? await CheckOwnerChangeAsync(manager.Value!, organizationId, user.Id, keepsOwner, cancellationToken).ConfigureAwait(false);
+        var roles = await db.Roles.AsNoTracking().Where(role => roleIds.Contains(role.Id)).Select(role => role.IsOwnerRole)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (roles.Count != roleIds.Count)
+        {
+            return IdentityErrors.NotFound("No such role.");
+        }
+
+        var keepsOwner = roles.Contains(true);
+        var refused = await CheckAssignableAsync(manager.Value!, actorId, organizationId, roleIds, keepsOwner, cancellationToken).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        // From here on the account decides: an address no account may join with changes nothing and answers as the success below.
+        var user = await FindUserAsync(request!.Email, cancellationToken).ConfigureAwait(false);
+        if (user is null)
+        {
+            return null;
+        }
+
+        refused = await CheckOwnerChangeAsync(manager.Value!, organizationId, user.Id, keepsOwner, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return refused;
@@ -152,7 +160,7 @@ internal sealed class OrganizationService(
         await db.UserRoles.Where(role => role.UserId == user.Id && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         db.UserRoles.AddRange(roleIds.Select(roleId => new OmniUserRole { Id = Guid.NewGuid(), UserId = user.Id, RoleId = roleId, OrganizationId = organizationId }));
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return user.Id;
+        return null;
     }
 
     // Runs under the organization lock, like SetMemberRolesAsync.
@@ -253,14 +261,9 @@ internal sealed class OrganizationService(
         }
     }
 
-    private async Task<OmniUser?> FindUserAsync(string? email, CancellationToken cancellationToken)
+    private async Task<OmniUser?> FindUserAsync(string email, CancellationToken cancellationToken)
     {
-        if (!InputRules.IsValidEmail(email))
-        {
-            return null;
-        }
-
-        var normalized = InputRules.NormalizeEmail(email!);
+        var normalized = InputRules.NormalizeEmail(email);
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
         return user is { EmailConfirmed: false } && features.EmailConfirmationRequired ? null : user;
     }

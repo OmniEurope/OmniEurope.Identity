@@ -55,19 +55,22 @@ public sealed class OrganizationManagementTests
         var organization = await host.CreateOrganizationAsync(owner, "Team");
         var members = AdminActions.Members(organization.Id);
 
-        var added = await ReadAsync<OrganizationMemberSummary>(await host.PostAsync(members, new AddOrganizationMemberRequest("BOB@example.test", []), owner.AccessToken));
+        var added = await host.PostAsync(members, new AddOrganizationMemberRequest("BOB@example.test", []), owner.AccessToken);
         var bobAdds = await host.PostAsync(members, new AddOrganizationMemberRequest("carol@example.test", []), bob.AccessToken);
         var bobLists = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, bob.AccessToken));
         var carolLists = await host.GetAsync(members, carol.AccessToken);
         var unknown = await host.PostAsync(members, new AddOrganizationMemberRequest("nobody@example.test", []), owner.AccessToken);
+        var afterUnknown = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
         var removed = await host.SendAsync(HttpMethod.Delete, $"{members}/{bob.UserId}", null, owner.AccessToken);
         var bobAfter = await host.GetAsync(members, bob.AccessToken, organization.Id);
 
-        Assert.Equal(bob.UserId, added.UserId);
+        Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
         await AssertProblemAsync(bobAdds, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        Assert.Equal([bob.UserId, owner.UserId], bobLists.Select(member => member.UserId));
         Assert.Equal(["bob@example.test", "owner@example.test"], bobLists.Select(member => member.Email));
         await AssertProblemAsync(carolLists, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        await AssertProblemAsync(unknown, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
+        Assert.Equal(HttpStatusCode.NoContent, unknown.StatusCode);
+        Assert.Equal(bobLists.Select(member => member.UserId), afterUnknown.Select(member => member.UserId));
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         await AssertProblemAsync(bobAfter, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
     }
@@ -80,8 +83,11 @@ public sealed class OrganizationManagementTests
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
         await GiveOwnerRoleAsync(host, admin, IdentityPermissions.ManageOrganization, TestAppEndpoints.ProjectRead);
 
-        var added = await ReadAsync<OrganizationMemberSummary>(await host.PostAsync(
-            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("bob@example.test", [reader.Id]), owner.AccessToken));
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(
+            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("bob@example.test", [reader.Id]), owner.AccessToken)).StatusCode);
+        var added = Assert.Single(
+            await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(AdminActions.Members(organization.Id), owner.AccessToken)),
+            member => member.UserId == bob.UserId);
 
         Assert.Equal(["Reader"], added.Roles);
         Assert.Equal(HttpStatusCode.OK, (await host.GetAsync("/app/org-projects", bob.AccessToken, organization.Id)).StatusCode);
@@ -136,7 +142,7 @@ public sealed class OrganizationManagementTests
         var listed = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
         var ownerRemoves = await host.SendAsync(HttpMethod.Delete, $"{members}/{bob.UserId}", null, owner.AccessToken);
 
-        Assert.Equal(HttpStatusCode.OK, ownerAdds.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, ownerAdds.StatusCode);
         await AssertProblemAsync(bobAdds, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(bobRemovesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         Assert.Equal(["bob@example.test", "owner@example.test"], listed.Select(member => member.Email));
@@ -179,8 +185,8 @@ public sealed class OrganizationManagementTests
         var demotesOwner = await host.PostAsync(members, new AddOrganizationMemberRequest("owner@example.test", []), bob.AccessToken);
         var removesOwner = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, bob.AccessToken);
 
-        Assert.Equal(HttpStatusCode.OK, madeManager.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, addsCarol.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, madeManager.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, addsCarol.StatusCode);
         await AssertProblemAsync(makesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(demotesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(removesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
@@ -206,7 +212,7 @@ public sealed class OrganizationManagementTests
         await AssertProblemAsync(leaves, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
         await AssertProblemAsync(demotes, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
         await AssertProblemAsync(adminRemoves, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
-        Assert.Equal(HttpStatusCode.OK, secondOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, secondOwner.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, leavesNow.StatusCode);
     }
 
@@ -227,13 +233,13 @@ public sealed class OrganizationManagementTests
             HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(bob.UserId, ownerRole.Id, organization.Id), admin.AccessToken);
 
         await AssertProblemAsync(lastOwner, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
-        Assert.Equal(HttpStatusCode.OK, secondOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, secondOwner.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, notLastAnyMore.StatusCode);
         await AssertProblemAsync(bobIsLast, HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
     }
 
     [Fact]
-    public async Task With_required_confirmation_an_unconfirmed_account_is_answered_as_an_unknown_address()
+    public async Task With_required_confirmation_an_unconfirmed_account_is_answered_as_an_unknown_address_and_does_not_join()
     {
         await using var host = await StartAsync(Roles(withRequiredConfirmation: true));
         var owner = await host.ConfirmedSignInAsync("owner@example.test");
@@ -248,12 +254,13 @@ public sealed class OrganizationManagementTests
             IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", "unproved@example.test").Token, Password));
         var afterConfirmation = await host.PostAsync(members, new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken);
 
-        var unknownTitle = await AssertProblemAsync(unknown, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
-        var unconfirmedTitle = await AssertProblemAsync(unconfirmed, HttpStatusCode.NotFound, IdentityErrorCodes.NotFound);
-        Assert.Equal(unknownTitle, unconfirmedTitle);
+        var listedAfterConfirmation = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (unknown.StatusCode, unconfirmed.StatusCode));
         Assert.Equal(["owner@example.test"], listed.Select(member => member.Email));
         Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, afterConfirmation.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, afterConfirmation.StatusCode);
+        Assert.Equal(["owner@example.test", "unproved@example.test"], listedAfterConfirmation.Select(member => member.Email));
     }
 
     [Fact]
@@ -276,7 +283,10 @@ public sealed class OrganizationManagementTests
         var added = await host.PostAsync(AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken);
 
         Assert.False(unconfirmed.EmailConfirmed);
-        Assert.Equal(unconfirmed.Id, (await ReadAsync<OrganizationMemberSummary>(added)).UserId);
+        Assert.Equal(HttpStatusCode.NoContent, added.StatusCode);
+        Assert.Contains(
+            unconfirmed.Id,
+            (await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(AdminActions.Members(organization.Id), owner.AccessToken))).Select(member => member.UserId));
     }
 
     // The loser of a race between the owners themselves is refused as last owner when it still manages (each leaves), and as forbidden
@@ -307,7 +317,7 @@ public sealed class OrganizationManagementTests
         {
             var organization = await host.CreateOrganizationAsync(alice, $"Team {round}");
             var members = AdminActions.Members(organization.Id);
-            Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), alice.AccessToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), alice.AccessToken)).StatusCode);
 
             var answers = await Task.WhenAll(
                 Task.Run(() => ChangeOwnerAsync(host, race, admin, alice, bob, organization.Id, ownerRole.Id)),
