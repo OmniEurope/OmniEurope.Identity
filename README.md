@@ -254,7 +254,8 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 - **Kill switch.** Turning `Impersonation.Enabled` off (and restarting the host) refuses every running impersonation
   token at once; the actor's next renewal ends the impersonation as `disabled` and answers the actor's own token.
   Turning `AllowOrganizationManagers` off the same way refuses at once the tokens of the impersonations organization
-  managers started; their next renewal ends them as `no_longer_allowed`. Those an administrator started keep running.
+  managers started; their next renewal ends them as `no_longer_allowed`, even when the manager became an administrator
+  since. Those an administrator started keep running.
 - **Blocked while viewing as someone** (403 `impersonation_restricted`): changing the profile, the password or the
   authenticator, starting another impersonation, reading the audit trail, creating an organization, adding or removing
   a member or changing a member's roles, and every `admin/*` route. Mark the
@@ -262,8 +263,9 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   `OmniEurope.Identity.Routing`).
 - **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
   organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
-  Administrators read every row, organization managers the rows of an organization they manage, without the remote
-  address of the rows an administrator started (the reason stays visible to them). Rows are never deleted by the
+  Administrators read every row. With `AllowOrganizationManagers` on, organization managers read the rows of an
+  organization they manage, without the remote address of the rows an administrator started (the reason stays visible
+  to them); with it off, they get the 403 `forbidden` of any other user. Rows are never deleted by the
   package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
 
 The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).

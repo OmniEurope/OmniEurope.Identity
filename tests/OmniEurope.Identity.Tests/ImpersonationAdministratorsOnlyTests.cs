@@ -116,6 +116,70 @@ public sealed class ImpersonationAdministratorsOnlyTests
     }
 
     [Fact]
+    public async Task A_manager_promoted_administrator_after_its_start_gets_its_own_token_back_at_renewal_once_the_opt_in_is_withdrawn()
+    {
+        await using var host = await StartAsync(Settings());
+        var (_, owner, bob, team) = await host.SetUpTeamAsync();
+        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var byManager = await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+
+        // The manager becomes an administrator, then the host withdraws the opt-in: the impersonation was started by a manager, as its audit
+        // row says, so the administrator path must not renew it.
+        await host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == owner.UserId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsAdministrator, true), TestContext.Current.CancellationToken));
+        host.App.Services.GetRequiredService<IOptions<OmniIdentityOptions>>().Value.Impersonation.AllowOrganizationManagers = false;
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+        var renewed = await ReadAsync<AccessTokenResponse>(await host.RefreshAsync(owner.Cookie));
+
+        Assert.Equal(new WhoAmIAnswer(owner.UserId, null, null, false), await host.WhoAmIAsync(renewed.AccessToken));
+        var row = await host.SingleAuditRowAsync();
+        Assert.Equal((byManager.ImpersonationId, host.Time.GetUtcNow().UtcDateTime, ImpersonationEndReasons.NoLongerAllowed), (row.Id, row.EndedAt, row.EndReason));
+    }
+
+    [Fact]
+    public async Task By_default_an_administrators_impersonation_keeps_renewing()
+    {
+        await using var host = await StartAsync(AdministratorsOnlySettings());
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
+        var started = await host.ImpersonateAsync(admin, bob.UserId);
+
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+        var renewed = await ReadAsync<AccessTokenResponse>(await host.RefreshAsync(admin.Cookie));
+
+        Assert.Equal(new WhoAmIAnswer(bob.UserId, admin.UserId, started.ImpersonationId, true), await host.WhoAmIAsync(renewed.AccessToken));
+        Assert.Null((await host.SingleAuditRowAsync()).EndedAt);
+    }
+
+    [Fact]
+    public async Task By_default_an_organization_manager_reads_no_audit_trail_and_gets_the_answer_of_a_plain_user()
+    {
+        await using var host = await StartAsync(AdministratorsOnlySettings());
+        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
+        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var carol = await host.SignInAsync("carol@example.test");
+        var started = await host.ImpersonateAsync(admin, bob.UserId, team.Id);
+        var adminOwn = await ReadAsync<AccessTokenResponse>(await host.PostAsync(IdentityRoutes.ImpersonationStop, null, started.AccessToken));
+
+        async Task<string> AnswerAsync(TestSession reader, string query)
+        {
+            var response = await host.GetAsync($"{IdentityRoutes.Impersonations}{query}", reader.AccessToken);
+            return $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}";
+        }
+
+        string[] answers =
+        [
+            await AnswerAsync(owner, $"?organizationId={team.Id}"),
+            await AnswerAsync(owner, string.Empty),
+            await AnswerAsync(owner, $"?organizationId={Guid.NewGuid()}"),
+            await AnswerAsync(carol, $"?organizationId={team.Id}"),
+        ];
+
+        Assert.Single(answers.Distinct(StringComparer.Ordinal));
+        await AssertProblemAsync(await host.GetAsync($"{IdentityRoutes.Impersonations}?organizationId={team.Id}", owner.AccessToken), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        Assert.Equal(1, (await ReadAsync<PagedResult<ImpersonationRecord>>(await host.GetAsync($"{IdentityRoutes.Impersonations}?organizationId={team.Id}", adminOwn.AccessToken))).Total);
+    }
+
+    [Fact]
     public async Task Features_tell_whether_organization_managers_may_view_as_their_members()
     {
         await using var administratorsOnly = await StartAsync(AdministratorsOnlySettings());

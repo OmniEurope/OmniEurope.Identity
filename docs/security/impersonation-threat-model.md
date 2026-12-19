@@ -35,7 +35,9 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
 - A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right, the host
   withdrew the opt-in for organization managers) ends the impersonation (`no_longer_allowed`) and gives the actor's own
   token back. Withdrawing the opt-in (and restarting the host) also refuses at once every token of an impersonation an
-  organization manager started, as recorded in its audit row (`StartedByAdministrator`).
+  organization manager started, as recorded in its audit row (`StartedByAdministrator`), and its next renewal ends it
+  (`no_longer_allowed`), even when that manager became an administrator since: the row, not the actor's current rights,
+  says who started it.
 - While viewing as someone, the routes that change the account itself (profile, password, authenticator), starting
   another impersonation, reading the audit trail, creating an organization, adding or removing a member or changing a
   member's roles, and every `admin/*` route answer 403 `impersonation_restricted`. An application marks its own
@@ -133,8 +135,9 @@ An actor could try to hide or rewrite the trace of what they did.
   trace; the actor and target addresses are copied into the row at the start.
 - The reason is required and kept as written (up to 500 characters); the remote address is the connection's, so a
   host behind a proxy configures the forwarded headers middleware.
-- The audit trail is readable by administrators (all rows) and by organization managers (their organizations only),
-  never while viewing as someone.
+- The audit trail is readable by administrators (all rows) and, only with `Impersonation.AllowOrganizationManagers` on,
+  by organization managers (their organizations only), never while viewing as someone. With the option off, an
+  organization manager gets the same 403 `forbidden` as any other user, whatever organization it names.
 
 ### Audit privacy
 

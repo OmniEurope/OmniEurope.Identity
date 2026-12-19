@@ -55,7 +55,8 @@ project uses Semantic Versioning.
   members let anyone view as any account that is not an administrator. Organization managers now view as nobody
   unless the host turns `Impersonation.AllowOrganizationManagers` on; with it on, only as members of an organization
   they manage. Withdrawing the option refuses at once the tokens of the impersonations managers started and their next
-  renewal ends them (`no_longer_allowed`).
+  renewal ends them (`no_longer_allowed`), even when the manager became an administrator since. Without the option,
+  `GET impersonations` answers organization managers the 403 `forbidden` of any other user.
 - Server: while an impersonation runs on a session, the actor's ordinary access tokens of that session are refused,
   and an impersonation token is refused as soon as its impersonation ends.
 - Server: turning `Impersonation.Enabled` off is a kill switch: every running impersonation token is refused at once and

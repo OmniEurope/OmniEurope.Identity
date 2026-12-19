@@ -73,15 +73,17 @@ internal sealed class ImpersonationService(
 
     /// <summary>
     /// The audit trail, newest first: every record for an administrator, the records of one organization it manages for an organization
-    /// manager. A record whose duration ran out without another end reads as expired at its expiry. An organization manager does not see the
+    /// manager when the host allows organization managers to view as their members, nothing otherwise. A record whose duration ran out without another end reads as expired at its expiry. An organization manager does not see the
     /// remote address of a record an administrator started: that address is the administrator's personal data, of no use to the manager;
     /// the reason stays, because it is the justification owed to the organization whose member was viewed.
     /// </summary>
     public async Task<Outcome<PagedResult<ImpersonationRecord>>> ListAsync(
         Guid actorId, Guid? organizationId, int? skip, int? take, CancellationToken cancellationToken)
     {
+        // Without the opt-in, an organization manager reads no record, with the very refusal of a plain user.
         var administrator = await authorization.IsAdministratorAsync(actorId, cancellationToken).ConfigureAwait(false);
-        if (!administrator && (organizationId is not { } scope || !await rights.ManagesAsync(actorId, scope, cancellationToken).ConfigureAwait(false)))
+        if (!administrator && (!options.Value.Impersonation.AllowOrganizationManagers || organizationId is not { } scope
+            || !await rights.ManagesAsync(actorId, scope, cancellationToken).ConfigureAwait(false)))
         {
             return IdentityErrors.Forbidden;
         }

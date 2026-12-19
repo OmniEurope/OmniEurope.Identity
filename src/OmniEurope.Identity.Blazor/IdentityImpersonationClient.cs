@@ -62,7 +62,7 @@ public sealed class IdentityImpersonationClient
     }
 
     /// <summary>One page of the audit trail, newest first.</summary>
-    /// <param name="organizationId">The organization whose records to list; required from an organization manager.</param>
+    /// <param name="organizationId">The organization whose records to list; required from an organization manager, who reads it only when the server allows organization managers to view as their members.</param>
     /// <param name="skip">Records to skip.</param>
     /// <param name="take">Records to return.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
