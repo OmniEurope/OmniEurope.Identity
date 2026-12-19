@@ -6,8 +6,8 @@ README, section "Impersonation".
 
 ## Assets and actors
 
-- **Actor**: the signed-in user who starts the impersonation. An administrator of the application, or a member who
-  manages an organization.
+- **Actor**: the signed-in user who starts the impersonation. An administrator of the application, or, only when the
+  host turns `Impersonation.AllowOrganizationManagers` on, a member who manages an organization.
 - **Target**: the user viewed as. Their data becomes readable and writable by the actor through the application's own
   routes for the duration.
 - **Audit trail**: the `impersonations` table, the only record of who viewed as whom, when and why.
@@ -22,20 +22,72 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
   actor comes from the signed access token and the session row, never from the request body.
 - The policy runs on the server at every start and again at every token renewal:
   - nobody views as themselves, as a disabled account or as an administrator;
-  - an organization manager views only members of an organization they manage, only with organizations enabled,
+  - by default only administrators view as someone: any user may create an organization and add an existing account
+    to it by e-mail without that account's consent, so letting its managers view as its members would let anyone view
+    as any non-administrator. An organization manager views as nobody unless the host turns
+    `Impersonation.AllowOrganizationManagers` on, which it should do only when organizations and their members are
+    created or vetted by the application itself;
+  - with that opt-in, an organization manager views only members of an organization they manage, only with organizations enabled,
     and only a target that is neither an owner nor a manager in any of its organizations, whose organizations are
     all managed by the actor, and whose permissions (roles, and in resource mode grants) are all held by the actor
     in the same scope;
   - an administrator views any other non-administrator, inside the named organization when one is given.
-- A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right) ends
-  the impersonation (`no_longer_allowed`) and gives the actor's own token back.
+- A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right, the host
+  withdrew the opt-in for organization managers) ends the impersonation (`no_longer_allowed`) and gives the actor's own
+  token back. Withdrawing the opt-in (and restarting the host) also refuses at once every token of an impersonation an
+  organization manager started, as recorded in its audit row (`StartedByAdministrator`).
 - While viewing as someone, the routes that change the account itself (profile, password, authenticator), starting
-  another impersonation, reading the audit trail and every `admin/*` route answer 403 `impersonation_restricted`.
-  An application marks its own sensitive routes with `RequireNoImpersonation()`.
+  another impersonation, reading the audit trail, creating an organization, adding or removing a member or changing a
+  member's roles, and every `admin/*` route answer 403 `impersonation_restricted`. An application marks its own
+  sensitive routes with `RequireNoImpersonation()`.
 
-Limit: the actor's own rights are re-checked at renewal, not on every request. A right taken from the actor stops the
-impersonation at the next renewal, at most one access token lifetime later (15 minutes by default). Disabling the
-actor, or closing their session, ends it at the next request.
+Limit, actor side: the actor's own rights are re-checked at renewal, not on every request. A right taken from the
+actor stops the impersonation at the next renewal, at most one access token lifetime later (15 minutes by default).
+Disabling the actor, or closing their session, ends it at the next request.
+
+Limit, target side: the target's rights are not frozen at the start. Every permission check reads the database on each
+request, so a role, a resource grant, an ownership or the administrator flag given to the target while the actor views
+as them is effective for the actor at once, until the next renewal runs the policy again and ends the impersonation
+(`no_longer_allowed`): at most one access token lifetime (`Jwt.AccessTokenLifetime`, 15 minutes by default). The
+`admin/*` routes stay refused during that window, since they refuse any impersonation token; the application's own
+routes that check a permission or the administrator flag answer as they answer the target. Disabling the target ends
+it at once. A host that needs a shorter window shortens the access token lifetime; whoever grants rights to a user
+being viewed as should know the window exists.
+
+### Kill switch
+
+A host could need to stop every impersonation at once, for example after a suspected abuse.
+
+- Setting `Impersonation.Enabled` to false (and restarting the host, since options are read once) refuses new starts
+  (`feature_disabled`) and every impersonation token at the next request, whatever its expiry.
+- The next renewal of the actor's session ends the impersonation with the reason `disabled` and answers the actor's
+  own token. An impersonation whose session never renews again keeps no end in its audit row and reads as expired once
+  its duration runs out.
+
+### Enumeration
+
+An actor could use the start route to learn which accounts or organizations exist.
+
+- An actor who is not an administrator gets the same 403 `forbidden` whatever the request names, before any user or
+  organization is looked up and before the request is validated: by default, and when organizations are off, nobody
+  else may view as someone; with `Impersonation.AllowOrganizationManagers` on, the same holds for an actor who manages
+  no organization.
+- With that opt-in, managing an organization is no high bar: by default any user may create one
+  (`Organizations.AnyUserCanCreate`) and manages it at once. An organization manager's request is therefore answered in an order that never depends on an
+  account outside the organization it names. First the organization: one it does not manage, or that does not exist,
+  is 403 `forbidden` whoever is named. Then the target, looked up only as a member of that organization: an unknown id
+  and an account that is not a member are the same 404 `not_found` ("No such member."). Only then the target itself:
+  a member the manager may not view as (an administrator, a disabled account, an owner or manager, a member holding
+  more than the manager) is one 403 `forbidden`, whatever the reason, because the member listing the manager reads
+  (names, addresses and organization roles) shows neither the administrator flag nor the disabled state; naming
+  themselves is 400 `validation_failed`. What the manager can tell apart is a member from a non-member of its own
+  organization, which that listing already shows.
+- An administrator gets the precise answers (`not_found` for an unknown user, organization or non-member,
+  `validation_failed` for themselves or a disabled account, `forbidden` for an administrator): the administration
+  routes already list every account with these facts.
+- Limit: the answers are identical and run the same queries for an unknown id and an account outside the
+  organization, but their timing is not made constant. The package does not rate limit the start route; a host that
+  fears timing measurements limits it (or every signed-in route) itself.
 
 ### Token replay
 
@@ -83,6 +135,17 @@ An actor could try to hide or rewrite the trace of what they did.
   host behind a proxy configures the forwarded headers middleware.
 - The audit trail is readable by administrators (all rows) and by organization managers (their organizations only),
   never while viewing as someone.
+
+### Audit privacy
+
+The audit trail holds personal data of the actors: an organization manager should not learn more about an
+administrator than the record of what they did.
+
+- Whether the actor started as an administrator is written at the start and never changes, so a later promotion or
+  demotion does not change what a reader sees.
+- An organization manager does not see the remote address of a record an administrator started; administrators see
+  every address. The record's other fields stay: the reason is the justification owed to the organization whose member
+  was viewed, so actors write it knowing that the organization's managers read it, and keep secrets out of it.
 
 Out of scope: someone with direct write access to the database can change any row; retention and export of the trail
 are the host's job.

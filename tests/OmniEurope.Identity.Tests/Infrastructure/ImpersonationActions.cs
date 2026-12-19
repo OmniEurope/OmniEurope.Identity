@@ -12,8 +12,22 @@ public static class ImpersonationActions
     public const string Reason = "Support ticket 42: the user cannot see the reports.";
     public const string WhoAmI = "/app/who-am-i";
 
-    /// <summary>A host with impersonation on and organizations on, in the given mode, with an endpoint that echoes user and actor.</summary>
-    public static HostSettings Settings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) => new()
+    /// <summary>
+    /// A host with impersonation on for administrators and, through the explicit opt-in, for organization managers too, organizations on,
+    /// in the given mode, with an endpoint that echoes user and actor. <see cref="AdministratorsOnlySettings"/> keeps the package default.
+    /// </summary>
+    public static HostSettings Settings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) =>
+        AdministratorsOnlySettings(mode, options =>
+        {
+            options.Impersonation.AllowOrganizationManagers = true;
+            more?.Invoke(options);
+        });
+
+    /// <summary>
+    /// A host with impersonation on and organizations on, organization managers left at the package default (not allowed), in the given
+    /// mode, with an endpoint that echoes user and actor.
+    /// </summary>
+    public static HostSettings AdministratorsOnlySettings(IdentityAuthorizationMode mode = IdentityAuthorizationMode.None, Action<OmniIdentityOptions>? more = null) => new()
     {
         Identity = options =>
         {
@@ -53,6 +67,11 @@ public static class ImpersonationActions
         var response = await host.PostAsync(AdminActions.Members(organizationId), new AddOrganizationMemberRequest(email, roleIds), manager.AccessToken);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
+
+    /// <summary>Disables an account directly in the database, leaving its sessions alone.</summary>
+    public static Task<int> SetDisabledAsync(this IdentityTestHost host, Guid userId) =>
+        host.WithDbAsync(db => db.Set<OmniUser>().Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsDisabled, true), TestContext.Current.CancellationToken));
 
     /// <summary>The owner role the host created at startup.</summary>
     public static Task<Guid> OwnerRoleIdAsync(this IdentityTestHost host) =>

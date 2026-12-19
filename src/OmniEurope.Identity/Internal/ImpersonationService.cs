@@ -30,25 +30,30 @@ internal sealed class ImpersonationService(
             return IdentityErrors.FeatureDisabled;
         }
 
+        // An actor who may view as nobody (neither an administrator nor, when the host allows organization managers, a manager of an
+        // organization) gets the same refusal whatever it sends, before any user or organization is looked up, so the answers never tell
+        // which accounts or organizations exist.
+        var administrator = await authorization.IsAdministratorAsync(actorId, cancellationToken).ConfigureAwait(false);
+        if (!administrator && !await MayManageAnyAsync(actorId, cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.Forbidden;
+        }
+
         var reason = request?.Reason?.Trim();
         if (request is null || request.UserId == Guid.Empty || string.IsNullOrEmpty(reason) || reason.Length > StartImpersonationRequest.MaximumReasonLength)
         {
             return IdentityErrors.Validation($"Name the user and give a reason of at most {StartImpersonationRequest.MaximumReasonLength} characters.");
         }
 
-        var target = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == request.UserId, cancellationToken).ConfigureAwait(false);
-        if (target is null)
+        // The policy reads the target and answers an unknown id too, so that an organization manager cannot tell it from an account
+        // outside its organization.
+        var target = await policy.CheckAsync(actorId, request.UserId, request.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (target.Error is not null)
         {
-            return IdentityErrors.NotFound("No such user.");
+            return target.Error;
         }
 
-        var refused = await policy.CheckAsync(actorId, target, request.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
-        {
-            return refused;
-        }
-
-        var start = new Start(actorId, sessionId, target, request.OrganizationId, reason, Truncate(ipAddress));
+        var start = new Start(actorId, sessionId, target.Value!, request.OrganizationId, reason, Truncate(ipAddress), administrator);
         return await db.SerializedForSessionAsync(sessionId, token => OpenAsync(start, token), cancellationToken).ConfigureAwait(false);
     }
 
@@ -68,7 +73,9 @@ internal sealed class ImpersonationService(
 
     /// <summary>
     /// The audit trail, newest first: every record for an administrator, the records of one organization it manages for an organization
-    /// manager. A record whose duration ran out without another end reads as expired at its expiry.
+    /// manager. A record whose duration ran out without another end reads as expired at its expiry. An organization manager does not see the
+    /// remote address of a record an administrator started: that address is the administrator's personal data, of no use to the manager;
+    /// the reason stays, because it is the justification owed to the organization whose member was viewed.
     /// </summary>
     public async Task<Outcome<PagedResult<ImpersonationRecord>>> ListAsync(
         Guid actorId, Guid? organizationId, int? skip, int? take, CancellationToken cancellationToken)
@@ -91,7 +98,7 @@ internal sealed class ImpersonationService(
             .Take(Math.Clamp(take ?? AdminUserService.DefaultPageSize, 1, AdminUserService.MaximumPageSize))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var now = time.GetUtcNow().UtcDateTime;
-        return new PagedResult<ImpersonationRecord>([.. page.Select(impersonation => ToRecord(impersonation, now))], total);
+        return new PagedResult<ImpersonationRecord>([.. page.Select(impersonation => ToRecord(impersonation, now, administrator))], total);
     }
 
     // Runs under the session lock: a start that ran at the same moment from the same session is ended here, so one runs at a time.
@@ -121,6 +128,7 @@ internal sealed class ImpersonationService(
             OrganizationId = start.OrganizationId,
             Reason = start.Reason,
             IpAddress = start.IpAddress,
+            StartedByAdministrator = start.ByAdministrator,
             StartedAt = now,
             ExpiresAt = duration < session.AbsoluteExpiresAt ? duration : session.AbsoluteExpiresAt,
         };
@@ -130,7 +138,7 @@ internal sealed class ImpersonationService(
         return new ImpersonationResponse(impersonation.Id, token, expiresAt, UserProfiles.Utc(impersonation.ExpiresAt));
     }
 
-    private static ImpersonationRecord ToRecord(OmniImpersonation impersonation, DateTime now)
+    private static ImpersonationRecord ToRecord(OmniImpersonation impersonation, DateTime now, bool readByAdministrator)
     {
         var expired = impersonation.EndedAt is null && impersonation.ExpiresAt <= now;
         var endedAt = expired ? impersonation.ExpiresAt : impersonation.EndedAt;
@@ -142,15 +150,20 @@ internal sealed class ImpersonationService(
             impersonation.TargetEmail,
             impersonation.OrganizationId,
             impersonation.Reason,
-            impersonation.IpAddress,
+            readByAdministrator || !impersonation.StartedByAdministrator ? impersonation.IpAddress : null,
             UserProfiles.Utc(impersonation.StartedAt),
             UserProfiles.Utc(impersonation.ExpiresAt),
             endedAt is { } ended ? UserProfiles.Utc(ended) : null,
             expired ? ImpersonationEndReasons.Expired : impersonation.EndReason);
     }
 
+    // An organization manager may view as someone only when the host allowed organization managers to.
+    private async Task<bool> MayManageAnyAsync(Guid actorId, CancellationToken cancellationToken) =>
+        options.Value.Impersonation.AllowOrganizationManagers && options.Value.Organizations.Enabled
+            && await rights.ManagesAnyAsync(actorId, cancellationToken).ConfigureAwait(false);
+
     private static string? Truncate(string? ipAddress) =>
         ipAddress is { Length: > MaximumIpAddressLength } ? ipAddress[..MaximumIpAddressLength] : ipAddress;
 
-    private sealed record Start(Guid ActorId, Guid SessionId, OmniUser Target, Guid? OrganizationId, string Reason, string? IpAddress);
+    private sealed record Start(Guid ActorId, Guid SessionId, OmniUser Target, Guid? OrganizationId, string Reason, string? IpAddress, bool ByAdministrator);
 }

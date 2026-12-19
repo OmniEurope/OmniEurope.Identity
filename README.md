@@ -163,6 +163,9 @@ removing one) needs an administrator, or in that organization:
   holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
 - holding the owner role to assign the owner role, or to remove an owner or change its roles.
 
+`GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
+a client can tell where to offer member management and "View as"; the server checks every request again.
+
 When e-mail confirmation is required, an account whose address is not confirmed is answered as an unknown address
 (404 `not_found`): an address nobody proved cannot join an organization. Without required confirmation an owner adds
 any account, so the address it was registered with proves nothing.
@@ -205,12 +208,16 @@ disables, removes the flag of, or resets the authenticator of their own account 
 
 ### Impersonation
 
-Off by default. With `options.Impersonation.Enabled = true`, an administrator, or a member who manages an
-organization, can view the application as another user: every route then answers exactly as it answers that user,
-until the actor stops, signs out, or the time runs out.
+Off by default. With `options.Impersonation.Enabled = true`, an administrator of the application can view the
+application as another user: every route then answers exactly as it answers that user, until the actor stops, signs
+out, or the time runs out. Members who manage an organization can too only when the host also turns
+`options.Impersonation.AllowOrganizationManagers` on (off by default), and then only as members of an organization they
+manage. Any user can create an organization and add an existing account to it by e-mail, so turn that option on only
+when organizations and their members are created or vetted by the application itself.
 
 ```csharp
 options.Impersonation.Enabled = true;
+options.Impersonation.AllowOrganizationManagers = false; // default; true lets organization managers view as their members
 options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between one minute and MaximumDuration (8 hours)
 ```
 
@@ -220,13 +227,22 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 | `POST impersonation/stop` | Stop: answers the actor's own access token |
 | `GET impersonations?organizationId=&skip=&take=` | Audit trail, newest first |
 
-- **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator (403
-  `forbidden`). An administrator views any other user; with an organization named, the user must be a member of it.
-  An organization manager names the organization, which they must manage (organizations enabled), and views only a
-  member who is neither an owner nor a manager in any of their organizations, whose organizations are all managed by
-  the caller, and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the
-  same scope. A target that does not match is answered 404 `not_found`. The check runs again at every token renewal;
-  a renewal that fails it ends the impersonation and gives the actor's token back.
+- **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator. An
+  administrator views any other user; with an organization named, the user must be a member of it. With
+  `AllowOrganizationManagers` on (organizations enabled), an organization manager names the organization, which they
+  must manage, and views only a member who is
+  neither an owner nor a manager in any of their organizations, whose organizations are all managed by the caller, and
+  whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the same scope. The
+  check runs again at every token renewal; a renewal that fails it ends the impersonation and gives the actor's token
+  back.
+- **Refusals.** An actor who is not an administrator gets 403 `forbidden` whatever the request names, before any
+  lookup, unless `AllowOrganizationManagers` is on and the actor manages an organization. An organization manager learns nothing about accounts outside the
+  organization they name: an organization they do not manage, or that does not exist, is 403 `forbidden` whoever is
+  named; inside it, an unknown id and an account that is not a member are the same 404 `not_found` ("No such
+  member."); a member they may not view as (administrator, disabled, owner or manager, or holding more than them) is
+  403 `forbidden` whatever the reason; naming themselves is 400 `validation_failed`. An administrator, who can list
+  every account, gets the precise answers: 404 `not_found` for an unknown user, organization or non-member, 400
+  `validation_failed` for themselves or a disabled account, 403 `forbidden` for an administrator.
 - **The token.** The impersonation token's `sub` is the target and its `sid` the actor's session; it carries the
   actor in the RFC 8693 `act` claim (`{ sub, email, name }`) and the impersonation id in `oe_imp`. On the server,
   `User.GetIdentityActorId()`, `GetIdentityImpersonationId()` and `IsIdentityImpersonation()` read them. Every
@@ -234,15 +250,21 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   tokens of that session are refused. Session renewal keeps answering impersonation tokens until the end.
 - **The end.** Stop, sign-out, session revocation, the configured duration (never past the session's own end) or a
   new start on the same session. Every end is written once in the audit row with its reason (`stopped`,
-  `signed_out`, `expired`, `session_ended`, `no_longer_allowed`, `replaced`).
+  `signed_out`, `expired`, `session_ended`, `no_longer_allowed`, `replaced`, `disabled`).
+- **Kill switch.** Turning `Impersonation.Enabled` off (and restarting the host) refuses every running impersonation
+  token at once; the actor's next renewal ends the impersonation as `disabled` and answers the actor's own token.
+  Turning `AllowOrganizationManagers` off the same way refuses at once the tokens of the impersonations organization
+  managers started; their next renewal ends them as `no_longer_allowed`. Those an administrator started keep running.
 - **Blocked while viewing as someone** (403 `impersonation_restricted`): changing the profile, the password or the
-  authenticator, starting another impersonation, reading the audit trail, and every `admin/*` route. Mark the
+  authenticator, starting another impersonation, reading the audit trail, creating an organization, adding or removing
+  a member or changing a member's roles, and every `admin/*` route. Mark the
   application's own sensitive routes (keys, credentials, payment details) with `RequireNoImpersonation()` (namespace
   `OmniEurope.Identity.Routing`).
 - **Audit.** One row per impersonation (`identity_impersonations` by default): actor and target ids and addresses,
   organization, reason (required, 500 characters at most), remote address, start, planned end, end and its reason.
-  Administrators read every row, organization managers the rows of an organization they manage. Rows are never
-  deleted by the package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
+  Administrators read every row, organization managers the rows of an organization they manage, without the remote
+  address of the rows an administrator started (the reason stays visible to them). Rows are never deleted by the
+  package. The table is new in 1.3: add it to the host's migration (or `EnsureCreated`).
 
 The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
 
@@ -321,7 +343,9 @@ dress them. Their texts are in English.
 | `/admin/impersonations` | Administrators: audit trail of impersonations |
 
 With impersonation on, `/admin/users` offers "View as" on enabled users who are not administrators, and
-`/account/organizations` on the members of the shown organization; both ask for the reason. Put
+`/account/organizations` on the other members of the shown organization when the user manages it
+(`OrganizationMembership.Manages`) and is an administrator or the server allows organization managers
+(`IdentityFeatures.ImpersonationByOrganizationManagers`); both ask for the reason. Put
 `<ImpersonationBanner />` in the layout, above the body: while the user views as someone, it says who they view as
 and who they really are, with a button that stops (`StoppedPath`, `/` by default). It renders nothing otherwise.
 `ImpersonationClaims.ReadActor` reads the actor for any other display.

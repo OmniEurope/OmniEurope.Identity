@@ -6,7 +6,7 @@ using OmniEurope.Identity.Data;
 namespace OmniEurope.Identity.Internal;
 
 /// <summary>Builds the contract views of users and memberships.</summary>
-internal sealed class UserProfiles(IdentityDb db, IOptions<OmniIdentityOptions> options)
+internal sealed class UserProfiles(IdentityDb db, IIdentityAuthorization authorization, OrganizationRights rights, IOptions<OmniIdentityOptions> options)
 {
     public static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
@@ -29,8 +29,12 @@ internal sealed class UserProfiles(IdentityDb db, IOptions<OmniIdentityOptions> 
             .OrderBy(organization => organization.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var roles = await RoleNamesAsync(db.UserRoles.Where(role => role.UserId == userId && role.OrganizationId != null), cancellationToken).ConfigureAwait(false);
-        return [.. organizations.Select(organization => new OrganizationMembership(
-            organization.Id, organization.Name, organization.Slug, NamesIn(roles, organization.Id, userId)))];
+        var administrator = await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false);
+        var managed = await rights.ManagedOrganizationsAsync(userId, cancellationToken).ConfigureAwait(false);
+        return [.. organizations.Select(organization => new OrganizationMembership(organization.Id, organization.Name, organization.Slug, NamesIn(roles, organization.Id, userId))
+        {
+            Manages = administrator || managed.Contains(organization.Id),
+        })];
     }
 
     public async Task<IReadOnlyList<OrganizationMemberSummary>> MembersAsync(Guid organizationId, CancellationToken cancellationToken)

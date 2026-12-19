@@ -8,7 +8,10 @@ namespace OmniEurope.Identity.Contracts;
 /// <param name="AuthorizationMode">How access rights are decided.</param>
 /// <param name="TwoFactorAvailable">True when users can turn an authenticator on.</param>
 /// <param name="MinimumPasswordLength">Minimum number of characters of a password.</param>
-/// <param name="ImpersonationEnabled">True when administrators and organization managers can view the application as another user.</param>
+/// <param name="ImpersonationEnabled">
+/// True when administrators can view the application as another user; organization managers can too only when
+/// <see cref="ImpersonationByOrganizationManagers"/> is true.
+/// </param>
 public sealed record IdentityFeatures(
     bool RegistrationOpen,
     bool EmailConfirmationRequired,
@@ -17,4 +20,11 @@ public sealed record IdentityFeatures(
     IdentityAuthorizationMode AuthorizationMode,
     bool TwoFactorAvailable,
     int MinimumPasswordLength,
-    bool ImpersonationEnabled = false);
+    bool ImpersonationEnabled = false)
+{
+    /// <summary>
+    /// True when, impersonation being on, organization managers can also view the application as the members of the organizations they
+    /// manage. False by default: only administrators of the whole application can.
+    /// </summary>
+    public bool ImpersonationByOrganizationManagers { get; init; }
+}

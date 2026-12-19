@@ -8,7 +8,10 @@ namespace OmniEurope.Identity.Contracts;
 /// <param name="TargetEmail">E-mail address of the target when the impersonation started.</param>
 /// <param name="OrganizationId">Organization named at the start, or null.</param>
 /// <param name="Reason">Reason given at the start.</param>
-/// <param name="IpAddress">Remote address of the start request as the host saw it, or null.</param>
+/// <param name="IpAddress">
+/// Remote address of the start request as the host saw it, or null: unknown, or hidden from an organization manager when an administrator
+/// started the impersonation.
+/// </param>
 /// <param name="StartedAt">Start.</param>
 /// <param name="ExpiresAt">When it ends on its own.</param>
 /// <param name="EndedAt">When it ended, null while it runs.</param>
