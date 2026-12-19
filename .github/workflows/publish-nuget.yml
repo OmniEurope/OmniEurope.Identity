@@ -70,7 +70,7 @@ jobs:
         run: |
           $version = $env:TAG -replace '^v', ''
           # Contracts first: the server and Blazor packages depend on it.
-          $paths = foreach ($id in 'OmniEurope.Identity.Contracts', 'OmniEurope.Identity', 'OmniEurope.Identity.Blazor') {
+          $paths = foreach ($id in 'LyraEuropa.Identity.Contracts', 'LyraEuropa.Identity', 'LyraEuropa.Identity.Blazor') {
             $expected = "artifacts/packages/$id.$version.nupkg"
             if (-not (Test-Path $expected)) { throw "Expected $id.$version.nupkg for tag $env:TAG, found $((Get-ChildItem artifacts/packages/*.nupkg).Name -join ', ')." }
             if (-not (Test-Path "artifacts/packages/$id.$version.snupkg")) { throw "The symbol package of $id is missing." }

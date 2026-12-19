@@ -6,7 +6,7 @@ It exists to try the three authorization modes, with and without organizations, 
 ## Run it
 
 ```powershell
-dotnet run --project samples/OmniEurope.Identity.Demo --launch-profile demo -- --Demo:AuthorizationMode=Roles --Demo:Organizations=true
+dotnet run --project samples/LyraEuropa.Identity.Demo --launch-profile demo -- --Demo:AuthorizationMode=Roles --Demo:Organizations=true
 ```
 
 Then open `http://localhost:5280`.
@@ -20,7 +20,7 @@ Then open `http://localhost:5280`.
 | `Demo:SigningKey` | base64 key of at least 32 bytes | random at each start |
 | `Demo:PublicBaseUrl` | address used in e-mail links | `http://localhost:5280` |
 
-Data lives in `samples/OmniEurope.Identity.Demo/App_Data` (SQLite database and Data Protection keys), ignored by Git.
+Data lives in `samples/LyraEuropa.Identity.Demo/App_Data` (SQLite database and Data Protection keys), ignored by Git.
 Delete that folder to start from an empty database.
 
 ## Try it
