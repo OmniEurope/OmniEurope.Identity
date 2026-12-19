@@ -151,7 +151,7 @@ public sealed class AuthorizationModeTests
         await host.AddProjectAsync(mine.Id, "a1");
         await host.AddProjectAsync(theirs.Id, "b1");
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
-        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), new AddOrganizationMemberRequest("bob@example.test", []), alice.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(AdminActions.Members(mine.Id), new AddOrganizationMemberRequest("bob@example.test", []), alice.AccessToken)).StatusCode);
         await host.AssignAsync(admin, bob.UserId, reader.Id, mine.Id);
 
         var own = await host.GetAsync("/app/org-projects/a1", bob.AccessToken, mine.Id);
@@ -175,8 +175,8 @@ public sealed class AuthorizationModeTests
         var mine = await host.CreateOrganizationAsync(alice, "Mine");
         var theirs = await host.CreateOrganizationAsync(bea, "Theirs");
         var addBob = new AddOrganizationMemberRequest("bob@example.test", []);
-        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(theirs.Id), addBob, bea.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(AdminActions.Members(theirs.Id), addBob, bea.AccessToken)).StatusCode);
         var grant = new ResourcePermissionGrant(bob.UserId, "project", "p1", TestAppEndpoints.ProjectRead);
 
         var granted = await host.SendAsync(HttpMethod.Post, IdentityRoutes.ResourcePermissions, grant, admin.AccessToken, organization: mine.Id);
@@ -187,7 +187,7 @@ public sealed class AuthorizationModeTests
         var inTheirs = await host.GetAsync("/app/projects/p1", bob.AccessToken, theirs.Id);
         var withoutScope = await host.GetAsync("/app/projects/p1", bob.AccessToken);
         var removed = await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(mine.Id)}/{bob.UserId}", null, alice.AccessToken);
-        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(AdminActions.Members(mine.Id), addBob, alice.AccessToken)).StatusCode);
         var afterRejoin = await host.GetAsync("/app/projects/p1", bob.AccessToken, mine.Id);
         var remaining = await host.WithDbAsync(db => Task.FromResult(db.Set<Data.OmniResourceGrant>().Count()));
 

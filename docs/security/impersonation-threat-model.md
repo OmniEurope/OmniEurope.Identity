@@ -87,6 +87,9 @@ An actor could use the start route to learn which accounts or organizations exis
 - An administrator gets the precise answers (`not_found` for an unknown user, organization or non-member,
   `validation_failed` for themselves or a disabled account, `forbidden` for an administrator): the administration
   routes already list every account with these facts.
+- Adding a member by address answers the same whether or not an account uses it, but the member listing then shows
+  the added account and its display name: what that route and that listing reveal, and what a host can do about it, is
+  in [organization-members.md](organization-members.md).
 - Limit: the answers are identical and run the same queries for an unknown id and an account outside the
   organization, but their timing is not made constant. The package does not rate limit the start route; a host that
   fears timing measurements limits it (or every signed-in route) itself.

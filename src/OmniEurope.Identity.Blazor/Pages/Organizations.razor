@@ -73,6 +73,10 @@
                 <input id="oe-identity-member-email" type="email" required @bind="_newMember" />
                 <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Add</button>
             </form>
+            @if (_addedAddress is not null)
+            {
+                <p role="status">If an account uses @_addedAddress, it is now a member of @_shown.Name.</p>
+            }
         </section>
     }
 
@@ -97,6 +101,7 @@
     private List<OrganizationMemberSummary>? _members;
     private string _newName = string.Empty;
     private string _newMember = string.Empty;
+    private string? _addedAddress;
     private string? _error;
     private bool _busy;
     private bool _impersonationEnabled;
@@ -139,6 +144,7 @@
     {
         _shown = organization;
         _viewAs = null;
+        _addedAddress = null;
         var result = await Client.ListMembersAsync(organization.OrganizationId);
         _error = result.ErrorCode;
         _members = result.Value;
@@ -147,13 +153,16 @@
     private async Task AddAsync()
     {
         _busy = true;
-        var result = await Client.AddMemberAsync(_shown!.OrganizationId, new AddOrganizationMemberRequest(_newMember, []));
+        var address = _newMember;
+        var result = await Client.AddMemberAsync(_shown!.OrganizationId, new AddOrganizationMemberRequest(address, []));
         _busy = false;
         _error = result.ErrorCode;
         if (result.Succeeded)
         {
+            // The server answers the same whether or not an account uses the address: the reloaded list shows who joined.
             _newMember = string.Empty;
             await ShowMembersAsync(_shown);
+            _addedAddress = address;
         }
     }
 

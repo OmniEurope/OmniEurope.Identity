@@ -105,19 +105,36 @@ public sealed class OrganizationsPageTests : BunitContext
         Assert.Equal(string.Empty, page.Find("#oe-identity-member-email").GetAttribute("value"));
         Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
         Assert.Empty(page.FindAll("[role=alert]"));
+        Assert.Equal("If an account uses bob@example.test, it is now a member of Acme.", page.Find("[role=status]").TextContent);
     }
 
     [Fact]
-    public async Task An_unknown_address_is_refused_and_stays_in_the_field()
+    public async Task An_address_no_account_uses_gets_the_same_answer_and_the_reloaded_list_shows_nobody_new()
     {
-        var server = Serve(add: () => FakeIdentityServer.Problem(HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
+        var server = Serve(add: AdminPageServer.NoContent);
         var page = await OpenMembersOfAcme();
 
         await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "nobody@example.test" });
         await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
-        AssertAlert(page, "This item does not exist or is not visible to you.");
-        Assert.Equal("nobody@example.test", page.Find("#oe-identity-member-email").GetAttribute("value"));
+        page.WaitForAssertion(() => Assert.Equal("If an account uses nobody@example.test, it is now a member of Acme.", page.Find("[role=status]").TextContent));
+        Assert.Empty(page.FindAll("[role=alert]"));
+        Assert.Single(page.FindAll("li"));
+        Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
+    }
+
+    [Fact]
+    public async Task A_refused_addition_shows_the_error_keeps_the_address_and_no_status()
+    {
+        var server = Serve(add: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
+        var page = await OpenMembersOfAcme();
+
+        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "carol@example.test" });
+        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("[role=alert]")));
+        Assert.Equal("carol@example.test", page.Find("#oe-identity-member-email").GetAttribute("value"));
+        Assert.Empty(page.FindAll("[role=status]"));
         Assert.Single(page.FindAll("li"));
         Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme)));
     }
@@ -348,8 +365,7 @@ public sealed class OrganizationsPageTests : BunitContext
     private HttpResponseMessage Added(RecordedRequest request)
     {
         var email = AdminPageServer.Body<AddOrganizationMemberRequest>(request).Email;
-        var added = new OrganizationMemberSummary(Guid.NewGuid(), email, email.Split('@')[0], []);
-        _members.Add(added);
-        return FakeIdentityServer.Json(added, HttpStatusCode.Created);
+        _members.Add(new OrganizationMemberSummary(Guid.NewGuid(), email, email.Split('@')[0], []));
+        return AdminPageServer.NoContent();
     }
 }
