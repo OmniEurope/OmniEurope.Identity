@@ -11,4 +11,11 @@ public static class LyraIdentityDefaults
 
     /// <summary>Authorization policy: an enabled administrator of the whole application.</summary>
     public const string AdministratorPolicy = "LyraIdentity.Administrator";
+
+    /// <summary>
+    /// Authorization policy: an enabled user who may create organizations, that is an administrator or a user holding, application-wide,
+    /// a role that carries <see cref="IdentityPermissions.CreateOrganization"/> (the organization creator role), whatever the
+    /// authorization mode.
+    /// </summary>
+    public const string OrganizationCreatorPolicy = "LyraIdentity.OrganizationCreator";
 }

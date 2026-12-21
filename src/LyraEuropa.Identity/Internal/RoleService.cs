@@ -8,7 +8,7 @@ namespace LyraEuropa.Identity.Internal;
 /// <summary>Roles and role assignments. A role only carries declared permission keys.</summary>
 internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> options, TimeProvider time)
 {
-    private const int MaximumRoleNameLength = 100;
+    public const int MaximumRoleNameLength = 100;
 
     public async Task<List<RoleSummary>> ListAsync(CancellationToken cancellationToken)
     {

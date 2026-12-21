@@ -95,32 +95,11 @@ public sealed class OrganizationManagementTests
     }
 
     [Fact]
-    public async Task Only_administrators_create_organizations_when_creation_is_restricted()
-    {
-        await using var host = await StartAsync(new HostSettings
-        {
-            Identity = options =>
-            {
-                options.Organizations.Enabled = true;
-                options.Organizations.AnyUserCanCreate = false;
-            },
-        });
-        var admin = await host.SignInAdministratorAsync();
-        var user = await host.SignInAsync("user@example.test");
-
-        var refused = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Mine"), user.AccessToken);
-        var accepted = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Official"), admin.AccessToken);
-
-        await AssertProblemAsync(refused, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
-    }
-
-    [Fact]
     public async Task The_owner_role_cannot_be_deleted()
     {
         await using var host = await StartAsync(Roles());
         var admin = await host.SignInAdministratorAsync();
-        var owner = Assert.Single(await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken)));
+        var owner = (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 
         var response = await host.SendAsync(HttpMethod.Delete, IdentityRoutes.Role.Replace("{roleId}", owner.Id.ToString(), StringComparison.Ordinal), null, admin.AccessToken);
 

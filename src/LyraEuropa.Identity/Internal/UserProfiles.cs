@@ -16,10 +16,12 @@ internal sealed class UserProfiles(IdentityDb db, IIdentityAuthorization authori
 
     public async Task<UserProfile> ToProfileAsync(LyraUser user, CancellationToken cancellationToken)
     {
-        var organizations = options.Value.Organizations.Enabled
-            ? await MembershipsAsync(user.Id, cancellationToken).ConfigureAwait(false)
-            : [];
-        return new UserProfile(user.Id, user.Email, user.DisplayName, user.EmailConfirmed, user.TwoFactorEnabled, user.IsAdministrator, organizations);
+        var enabled = options.Value.Organizations.Enabled;
+        var organizations = enabled ? await MembershipsAsync(user.Id, cancellationToken).ConfigureAwait(false) : [];
+        return new UserProfile(user.Id, user.Email, user.DisplayName, user.EmailConfirmed, user.TwoFactorEnabled, user.IsAdministrator, organizations)
+        {
+            CanCreateOrganizations = enabled && await rights.CanCreateAsync(user.Id, cancellationToken).ConfigureAwait(false),
+        };
     }
 
     public async Task<IReadOnlyList<OrganizationMembership>> MembershipsAsync(Guid userId, CancellationToken cancellationToken)

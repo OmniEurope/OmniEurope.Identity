@@ -181,6 +181,7 @@ public sealed class ImpersonationHardeningTests
         Assert.Empty(members.Single(member => member.UserId == bob.UserId).Roles);
         Assert.Equal("Team", Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, token))).Name);
         Assert.Equal(1, await host.WithDbAsync(db => db.Set<LyraOrganization>().CountAsync(TestContext.Current.CancellationToken)));
+        await host.MakeOrganizationCreatorAsync(carol.UserId);
         Assert.Equal(HttpStatusCode.Created, (await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Another"), carol.AccessToken)).StatusCode);
     }
 

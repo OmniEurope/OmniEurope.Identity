@@ -171,6 +171,18 @@ organization, and is deleted when the user is removed from it.
 
 ### Organizations
 
+Only administrators and organization creators create organizations (`POST organizations`); any other user gets 403
+`forbidden`, in every authorization mode. With organizations on, the startup creates the organization creator role
+(`Organizations.CreatorRoleName`, `OrganizationCreator` by default) carrying the built-in permission
+`identity.organization.create`, when no role uses that name yet. An administrator gives it, or takes it back, like any
+other role, application-wide (`admin/role-assignments` with no organization, or the users administration page); a role
+given inside an organization does not count, and neither does `None` mode, where every user otherwise holds every
+permission. A role that already uses the name is left as it is, and the startup logs a warning when it does not carry
+the permission. The profile's `CanCreateOrganizations` tells a client whether to offer the creation, and the
+`LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) protects a host route the
+same way; check creation with that policy, never with `RequireIdentityPermission("identity.organization.create")`, which
+`None` mode grants to everyone.
+
 The creator of an organization holds the owner role there. Managing members (adding one, replacing its roles,
 removing one) needs an administrator, or in that organization:
 
@@ -193,10 +205,11 @@ member listing shows them already. Without required confirmation an owner adds a
 registered with proves nothing.
 
 The account is added without being asked, and the member listing then shows its name and address to every member:
-whoever may create an organization (any user by default, `Organizations.AnyUserCanCreate`) can therefore still learn
-whether an address has an account, and that account's display name, by adding it and reading the listing. The package
-has no invitation an account accepts first; a host for which that matters sets `AnyUserCanCreate` to false and creates
-the organizations itself. See [docs/security/organization-members.md](docs/security/organization-members.md).
+whoever manages an organization can therefore still learn whether an address has an account, and that account's display
+name, by adding it and reading the listing. This is why creating an organization, which makes its creator a manager at
+once, is kept to administrators and organization creators: an ordinary user manages an organization only when an
+administrator, an organization creator or an owner made it one. See
+[docs/security/organization-members.md](docs/security/organization-members.md).
 
 The member changes of one organization run one after the other: each runs in a transaction that first writes the
 organization row, so two owners removing or demoting each other at the same moment cannot both succeed. Under an
@@ -240,8 +253,8 @@ Off by default. With `options.Impersonation.Enabled = true`, an administrator of
 application as another user: every route then answers exactly as it answers that user, until the actor stops, signs
 out, or the time runs out. Members who manage an organization can too only when the host also turns
 `options.Impersonation.AllowOrganizationManagers` on (off by default), and then only as members of an organization they
-manage. Any user can create an organization and add an existing account to it by e-mail, so turn that option on only
-when organizations and their members are created or vetted by the application itself.
+manage. A manager adds an existing account to its organization by e-mail without that account's consent, so turn that
+option on only when organizations and their members are created or vetted by the application itself.
 
 ```csharp
 options.Impersonation.Enabled = true;

@@ -15,6 +15,7 @@ internal sealed class LyraIdentityOptionsValidator(IServiceProviderIsService ser
         var senderRegistered = services.IsService(typeof(IIdentityEmailSender));
         CheckEmail(options.Email, senderRegistered, failures);
         CheckBootstrap(options, senderRegistered, failures);
+        CheckOrganizations(options.Organizations, failures);
         if (options.Passwords.MinimumLength < 1 || options.Passwords.MinimumLength > IdentityPasswordOptions.MaximumLength)
         {
             failures.Add($"Passwords.MinimumLength must be between 1 and {IdentityPasswordOptions.MaximumLength}.");
@@ -79,6 +80,20 @@ internal sealed class LyraIdentityOptionsValidator(IServiceProviderIsService ser
             failures.Add(
                 "BootstrapAdministrators is set while registration is open and e-mail confirmation is not required: anyone could register a bootstrap "
                 + "address first. Register an IIdentityEmailSender with Email.ConfirmationMode Automatic or Required, or set RegistrationOpen to false.");
+        }
+    }
+
+    // The creator role is found by its name: a blank name, one longer than a role name may be, or the owner role's name would make the
+    // startup create a role nobody can give, or none at all.
+    private static void CheckOrganizations(IdentityOrganizationOptions organizations, List<string> failures)
+    {
+        var name = organizations.CreatorRoleName;
+        if (organizations.Enabled && (string.IsNullOrWhiteSpace(name) || name.Trim() != name || name.Length > RoleService.MaximumRoleNameLength
+            || string.Equals(name, organizations.OwnerRoleName, StringComparison.Ordinal)))
+        {
+            failures.Add(
+                $"Organizations.CreatorRoleName is required, has at most {RoleService.MaximumRoleNameLength} characters, no leading or trailing "
+                + "white space, and differs from Organizations.OwnerRoleName.");
         }
     }
 

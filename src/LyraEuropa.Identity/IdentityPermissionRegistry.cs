@@ -4,7 +4,7 @@ namespace LyraEuropa.Identity;
 public sealed class IdentityPermissionRegistry
 {
     private const int MaximumKeyLength = 200;
-    private readonly HashSet<string> keys = new(StringComparer.Ordinal) { IdentityPermissions.ManageOrganization };
+    private readonly HashSet<string> keys = new(StringComparer.Ordinal) { IdentityPermissions.ManageOrganization, IdentityPermissions.CreateOrganization };
 
     /// <summary>Declared keys, the built-in ones included.</summary>
     public IReadOnlyCollection<string> Keys => keys;

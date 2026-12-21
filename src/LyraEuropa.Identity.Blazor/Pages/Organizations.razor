@@ -80,14 +80,17 @@
         </section>
     }
 
-    <section aria-labelledby="oe-identity-new-organization">
-        <h2 id="oe-identity-new-organization">New organization</h2>
-        <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
-            <label for="oe-identity-organization-name">Name</label>
-            <input id="oe-identity-organization-name" required @bind="_newName" />
-            <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Create</button>
-        </form>
-    </section>
+    @if (_canCreate)
+    {
+        <section aria-labelledby="oe-identity-new-organization">
+            <h2 id="oe-identity-new-organization">New organization</h2>
+            <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                <label for="oe-identity-organization-name">Name</label>
+                <input id="oe-identity-organization-name" required @bind="_newName" />
+                <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Create</button>
+            </form>
+        </section>
+    }
 
     @if (_error is not null)
     {
@@ -105,12 +108,16 @@
     private string? _error;
     private bool _busy;
     private bool _impersonationEnabled;
+    private bool _canCreate;
     private OrganizationMemberSummary? _viewAs;
     private ClaimsPrincipal _user = new();
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        // Only administrators and the users an administrator made organization creators create organizations; the form is shown to them
+        // alone, and the server still refuses every other creation.
+        _canCreate = (await Api.GetMeAsync()).Value?.CanCreateOrganizations == true;
         await LoadAsync();
         // "View as" is offered on the other members of the organizations the user manages once the feature is on, to an administrator, or to
         // an organization manager when the server allows organization managers to; the server still decides who may view as whom.

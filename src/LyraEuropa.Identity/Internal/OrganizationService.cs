@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using LyraEuropa.Identity.Contracts;
 using LyraEuropa.Identity.Data;
 
@@ -26,7 +25,6 @@ internal sealed class OrganizationService(
     OrganizationRights rights,
     UserProfiles profiles,
     IdentityFeatureState features,
-    IOptions<LyraIdentityOptions> options,
     TimeProvider time)
 {
     private const int MaximumRolesPerMember = 50;
@@ -34,7 +32,9 @@ internal sealed class OrganizationService(
 
     public async Task<Outcome<OrganizationSummary>> CreateAsync(Guid userId, CreateOrganizationRequest? request, CancellationToken cancellationToken)
     {
-        if (!options.Value.Organizations.AnyUserCanCreate && !await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false))
+        // Whoever creates an organization manages it and can add any account to it by its address, then read the member listing: that
+        // power is kept to administrators and to the users an administrator made organization creators.
+        if (!await rights.CanCreateAsync(userId, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.Forbidden;
         }

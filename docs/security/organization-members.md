@@ -6,8 +6,9 @@ package does about it, and what it leaves to the host. The behavior itself is de
 
 ## Assets and actors
 
-- **Caller**: a signed-in user who manages an organization. By default any user may create an organization
-  (`Organizations.AnyUserCanCreate`) and manages it at once.
+- **Caller**: a signed-in user who manages an organization. Only administrators and organization creators (the users an
+  administrator gave the organization creator role, application-wide) create organizations; the creator manages it at
+  once. Anyone else manages an organization only when one of its managers, or an administrator, made it a manager.
 - **Account**: any account of the application, known to the caller only by an address it guesses or already has.
 - **What is protected**: whether an address has an account, and the display name of that account.
 
@@ -43,10 +44,19 @@ current routes.
 The timing of the add route is not made constant either: adding an existing account writes rows, an address no account
 uses does not. Since the listing answers the same question outright, the package does not pad the timing.
 
-What a host can do today:
+What the package does about it: it keeps that question to people the application trusts. Creating an organization
+needs an administrator or the organization creator role, in every authorization mode, so an ordinary user cannot make
+itself a manager. An owner hands out only the roles whose permissions it holds in that organization, so it cannot hand
+out the organization creator role, and that role counts only when given application-wide.
 
-- Set `Organizations.AnyUserCanCreate` to false: only administrators create organizations, so only the people they make
-  managers can add accounts, and an administrator can list every account anyway.
+What is left: a manager who is neither an administrator nor an organization creator (an owner or manager made by
+someone else, or the creator of an organization created before creation was restricted) can still probe addresses this
+way. Organizations created before the change keep their owners; a host that upgrades reviews them.
+
+What a host can do on top of it:
+
+- Give the organization creator role only to people it would let list the accounts, and review the owners and managers
+  of existing organizations.
 - Rate limit the member routes (or every signed-in route) and watch for a caller adding many addresses.
 - Keep display names free of data the account would not show to strangers, or tell users that the members of their
   organizations see their name and address.

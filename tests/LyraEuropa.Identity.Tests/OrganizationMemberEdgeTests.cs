@@ -10,6 +10,7 @@ public sealed class OrganizationMemberEdgeTests
     {
         await using var host = await StartAsync(RolesWithOrganizations());
         var owner = await host.SignInAsync("owner@example.test");
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
 
         var response = await host.SendJsonAsync(HttpMethod.Post, IdentityRoutes.Organizations, json, owner.AccessToken);
 

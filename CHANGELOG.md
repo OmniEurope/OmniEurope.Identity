@@ -31,6 +31,12 @@ LyraEuropa.Identity.Contracts, and their version restarts at 1.0.0.
 
 ### Security
 
+- Creating an organization is reserved to administrators and to organization creators: the startup creates the
+  organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default) carrying the new
+  built-in permission `identity.organization.create`, which counts only when given application-wide and in every
+  authorization mode. `Organizations.AnyUserCanCreate` is removed. The profile tells a client whether the user may
+  create (`UserProfile.CanCreateOrganizations`), the organizations page shows the creation form only then, and the
+  `LyraIdentity.OrganizationCreator` policy protects a host route the same way.
 - Organization management needs the owner role in that organization (or an administrator); members are assigned only
   roles whose permissions the caller holds in that organization.
 - Bootstrap administrators need a confirmed address.

@@ -22,9 +22,9 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
   actor comes from the signed access token and the session row, never from the request body.
 - The policy runs on the server at every start and again at every token renewal:
   - nobody views as themselves, as a disabled account or as an administrator;
-  - by default only administrators view as someone: any user may create an organization and add an existing account
-    to it by e-mail without that account's consent, so letting its managers view as its members would let anyone view
-    as any non-administrator. An organization manager views as nobody unless the host turns
+  - by default only administrators view as someone: an organization manager adds an existing account to its
+    organization by e-mail without that account's consent, so letting managers view as their members would let them
+    view as any non-administrator they can name. An organization manager views as nobody unless the host turns
     `Impersonation.AllowOrganizationManagers` on, which it should do only when organizations and their members are
     created or vetted by the application itself;
   - with that opt-in, an organization manager views only members of an organization they manage, only with organizations enabled,
@@ -74,8 +74,8 @@ An actor could use the start route to learn which accounts or organizations exis
   organization is looked up and before the request is validated: by default, and when organizations are off, nobody
   else may view as someone; with `Impersonation.AllowOrganizationManagers` on, the same holds for an actor who manages
   no organization.
-- With that opt-in, managing an organization is no high bar: by default any user may create one
-  (`Organizations.AnyUserCanCreate`) and manages it at once. An organization manager's request is therefore answered in an order that never depends on an
+- With that opt-in, managing an organization is not proof of trust: the creator of an organization (an administrator
+  or an organization creator) manages it at once, and owners make other managers. An organization manager's request is therefore answered in an order that never depends on an
   account outside the organization it names. First the organization: one it does not manage, or that does not exist,
   is 403 `forbidden` whoever is named. Then the target, looked up only as a member of that organization: an unknown id
   and an account that is not a member are the same 404 `not_found` ("No such member."). Only then the target itself:

@@ -99,8 +99,13 @@ public static class LyraIdentityServiceCollectionExtensions
             .AddPolicy(LyraIdentityDefaults.AdministratorPolicy, policy => policy
                 .AddAuthenticationSchemes(LyraIdentityDefaults.AuthenticationScheme)
                 .RequireAuthenticatedUser()
-                .AddRequirements(new AdministratorRequirement()));
+                .AddRequirements(new AdministratorRequirement()))
+            .AddPolicy(LyraIdentityDefaults.OrganizationCreatorPolicy, policy => policy
+                .AddAuthenticationSchemes(LyraIdentityDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new OrganizationCreatorRequirement()));
         services.AddScoped<IAuthorizationHandler, AdministratorAuthorizationHandler>();
+        services.AddScoped<IAuthorizationHandler, OrganizationCreatorAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddScoped<IAuthorizationHandler, ResourcePermissionAuthorizationHandler>();
     }

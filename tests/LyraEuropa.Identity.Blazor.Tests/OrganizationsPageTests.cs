@@ -14,6 +14,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
     private readonly List<OrganizationMembership> _mine = [Acme, Globex];
     private readonly List<OrganizationMemberSummary> _members = [Ada];
+    private bool _canCreate = true;
 
     [Fact]
     public void A_user_without_organization_is_told_so_and_sees_no_table()
@@ -190,6 +191,38 @@ public sealed class OrganizationsPageTests : BunitContext
     }
 
     [Fact]
+    public void A_user_who_may_not_create_organizations_sees_no_creation_form()
+    {
+        _canCreate = false;
+        var server = Serve();
+        var page = RenderLoaded();
+
+        Assert.Single(server.On(HttpMethod.Get, IdentityRoutes.Me));
+        Assert.Empty(page.FindAll("#oe-identity-new-organization"));
+        Assert.Empty(page.FindAll("#oe-identity-organization-name"));
+    }
+
+    [Fact]
+    public void A_profile_the_server_does_not_give_shows_no_creation_form()
+    {
+        var server = Serve(me: () => FakeIdentityServer.Problem(HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests));
+        var page = RenderLoaded();
+
+        Assert.Single(server.On(HttpMethod.Get, IdentityRoutes.Me));
+        Assert.Empty(page.FindAll("#oe-identity-organization-name"));
+    }
+
+    [Fact]
+    public void An_organization_creator_sees_the_creation_form()
+    {
+        Serve();
+        var page = RenderLoaded();
+
+        Assert.Equal("New organization", page.Find("#oe-identity-new-organization").TextContent);
+        Assert.NotNull(page.Find("#oe-identity-organization-name"));
+    }
+
+    [Fact]
     public async Task Creating_an_organization_sends_its_name_clears_the_field_and_reloads_the_list()
     {
         _mine.Clear();
@@ -277,11 +310,18 @@ public sealed class OrganizationsPageTests : BunitContext
         Func<HttpResponseMessage>? members = null,
         Func<HttpResponseMessage>? add = null,
         Func<HttpResponseMessage>? remove = null,
-        Task<HttpResponseMessage>? pendingAdd = null)
+        Task<HttpResponseMessage>? pendingAdd = null,
+        Func<HttpResponseMessage>? me = null)
     {
         AdminPageServer? server = null;
         server = AdminPageServer.Wire(this, (method, path, _) =>
         {
+            if (path == IdentityRoutes.Me && method == HttpMethod.Get)
+            {
+                return Task.FromResult(me?.Invoke() ?? FakeIdentityServer.Json(
+                    new UserProfile(Guid.NewGuid(), "ada@example.test", "Ada", true, false, false, [.. _mine]) { CanCreateOrganizations = _canCreate }));
+            }
+
             if (path == IdentityRoutes.Organizations)
             {
                 return ServeOrganizations(server!, method, list, create);

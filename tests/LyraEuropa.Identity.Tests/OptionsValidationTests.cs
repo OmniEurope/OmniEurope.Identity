@@ -24,6 +24,10 @@ public sealed class OptionsValidationTests
     [InlineData("public-base-url-not-http", "Email.PublicBaseUrl")]
     [InlineData("impersonation-under-a-minute", "Impersonation.Duration")]
     [InlineData("impersonation-above-maximum", "Impersonation.Duration")]
+    [InlineData("creator-role-blank", "Organizations.CreatorRoleName")]
+    [InlineData("creator-role-too-long", "Organizations.CreatorRoleName")]
+    [InlineData("creator-role-padded", "Organizations.CreatorRoleName")]
+    [InlineData("creator-role-is-owner-role", "Organizations.CreatorRoleName")]
     public async Task Startup_refuses_each_invalid_value_with_its_own_message(string invalid, string expected)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -75,7 +79,17 @@ public sealed class OptionsValidationTests
         ["public-base-url-not-http"] = options => options.Email.PublicBaseUrl = "ftp://files.example.test",
         ["impersonation-under-a-minute"] = options => options.Impersonation.Duration = TimeSpan.FromSeconds(59),
         ["impersonation-above-maximum"] = options => options.Impersonation.Duration = IdentityImpersonationOptions.MaximumDuration + TimeSpan.FromSeconds(1),
+        ["creator-role-blank"] = options => WithCreatorRole(options, " "),
+        ["creator-role-too-long"] = options => WithCreatorRole(options, new string('c', 101)),
+        ["creator-role-padded"] = options => WithCreatorRole(options, " Creator"),
+        ["creator-role-is-owner-role"] = options => WithCreatorRole(options, options.Organizations.OwnerRoleName),
     };
+
+    private static void WithCreatorRole(LyraIdentityOptions options, string name)
+    {
+        options.Organizations.Enabled = true;
+        options.Organizations.CreatorRoleName = name;
+    }
 
     private static void Break(LyraIdentityOptions options, string invalid)
     {

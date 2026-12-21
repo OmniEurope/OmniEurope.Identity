@@ -48,6 +48,26 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
                 && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.ManageOrganization))));
     }
 
+    /// <summary>
+    /// True when the user may create organizations: an enabled administrator, or an enabled user holding, application-wide (a role given
+    /// outside any organization), a role that carries <see cref="IdentityPermissions.CreateOrganization"/>. Read from the role assignments
+    /// themselves, never from <see cref="IIdentityAuthorization.HasPermissionAsync"/>: in <see cref="IdentityAuthorizationMode.None"/> that
+    /// answers yes for every permission, which would let every user create organizations again.
+    /// </summary>
+    public async Task<bool> CanCreateAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return await db.Users.AsNoTracking().AnyAsync(user => user.Id == userId && !user.IsDisabled, cancellationToken).ConfigureAwait(false)
+            && await db.UserRoles.AsNoTracking().AnyAsync(
+                assignment => assignment.UserId == userId && assignment.OrganizationId == null
+                    && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.CreateOrganization),
+                cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>
         OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId == userId, cancellationToken);
 
