@@ -65,7 +65,7 @@ public static class IdentityRoutes
     /// <summary>GET, signed-in user: organizations the user belongs to; POST <see cref="CreateOrganizationRequest"/>.</summary>
     public const string Organizations = "organizations";
 
-    /// <summary>GET, administrators: roles; POST <see cref="SaveRoleRequest"/>.</summary>
+    /// <summary>GET, administrators: roles; POST <see cref="SaveRoleRequest"/>: a taken name is refused (<see cref="IdentityErrorCodes.RoleNameTaken"/>).</summary>
     public const string Roles = "admin/roles";
 
     /// <summary>POST <see cref="AssignRoleRequest"/>; DELETE with the same body removes it.</summary>
@@ -77,7 +77,10 @@ public static class IdentityRoutes
     /// <summary>GET, administrators: declared permission keys, to build a role editor.</summary>
     public const string Permissions = "admin/permissions";
 
-    /// <summary>POST, administrators, no body: disables the account and closes its sessions.</summary>
+    /// <summary>
+    /// POST, administrators, no body: disables the account and closes its sessions; refused for the last active administrator
+    /// (<see cref="IdentityErrorCodes.LastAdministrator"/>).
+    /// </summary>
     public const string UserDisable = "admin/users/{userId}/disable";
 
     /// <summary>POST, administrators, no body: enables the account again.</summary>
@@ -86,7 +89,10 @@ public static class IdentityRoutes
     /// <summary>POST, administrators, no body: sends a password reset link to the user.</summary>
     public const string UserPasswordReset = "admin/users/{userId}/password-reset";
 
-    /// <summary>POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own).</summary>
+    /// <summary>
+    /// POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own, nor the one of the last
+    /// active administrator: <see cref="IdentityErrorCodes.LastAdministrator"/>).
+    /// </summary>
     public const string UserAdministrator = "admin/users/{userId}/administrator";
 
     /// <summary>
@@ -95,7 +101,10 @@ public static class IdentityRoutes
     /// </summary>
     public const string UserTwoFactor = "admin/users/{userId}/two-factor";
 
-    /// <summary>PUT <see cref="SaveRoleRequest"/>, administrators: changes a role; DELETE removes it.</summary>
+    /// <summary>
+    /// PUT <see cref="SaveRoleRequest"/>, administrators: changes a role; a taken name is refused (<see cref="IdentityErrorCodes.RoleNameTaken"/>).
+    /// DELETE removes the role.
+    /// </summary>
     public const string Role = "admin/roles/{roleId}";
 
     /// <summary>

@@ -54,6 +54,12 @@ public static class IdentityErrorCodes
     /// <summary>The change would leave the organization without any owner.</summary>
     public const string LastOwner = "last_owner";
 
+    /// <summary>The change would leave the application without any active administrator (an enabled account with the administrator flag).</summary>
+    public const string LastAdministrator = "last_administrator";
+
+    /// <summary>Another role already uses this name.</summary>
+    public const string RoleNameTaken = "role_name_taken";
+
     /// <summary>The action is refused while viewing the application as another user (password, authenticator, profile, administration).</summary>
     public const string ImpersonationRestricted = "impersonation_restricted";
 }

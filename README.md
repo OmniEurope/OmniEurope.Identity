@@ -50,6 +50,10 @@ creators. See [CHANGELOG.md](CHANGELOG.md).
   the sign-in, two-factor, registration and reset routes. An unknown address goes through the same password hashing
   as a known one. Failures are counted and the lock decided by conditional updates on the account row, so parallel
   attempts get no more tries than the limit, and a lock written by a parallel attempt refuses the right password too.
+- **A password change is one change**: the new password, the closed sessions, and the end of the pending reset links and
+  second steps are written together, or not at all when the request is interrupted. A sign-in, a second step, a rehash,
+  another password change, or turning the authenticator on or off, checked against the old password at the same moment
+  is refused, or its session is closed by the change.
 - **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
   an expiry. Asking for a link never reveals whether an account exists, and neither does registering while e-mail
   confirmation is required (see Registration).
@@ -122,9 +126,17 @@ for the identity tables (prefixed `identity_` by default) or calls `EnsureCreate
 host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 2.0.0
 needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
 
-Changes that depend on each other run in transactions that first lock a row (an organization, a role, a user, a session)
-under read committed, and the impersonation policy reads under repeatable read. This holds on every relational provider
-whose updates lock the rows they write, whatever its default isolation level.
+Changes that depend on each other run in read committed transactions that first lock a row (an organization, a role, a
+user, a session) by writing it, and the impersonation policy reads in a repeatable read transaction. Both levels are asked
+for explicitly, whatever the default of the database (inside a transaction the application already opened, they join it
+with its own level). What they give depends on the provider:
+
+| Provider | Changes that lock a row first | Impersonation policy | Run by this project |
+| --- | --- | --- | --- |
+| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
+| SQLite | One after the other (one writing transaction at a time) | Reads one state of the database | The test suite |
+| SQL Server | One after the other, by its documented row locks. Without `READ_COMMITTED_SNAPSHOT`, a read waits for a row being written, so two changes can deadlock: the server fails one of them (error 1205), a 500 unless an execution strategy retries it | **May mix two states**: repeatable read only locks the rows already read, so a role or a permission added during the check can be missed (see Known limitations) | No |
+| MySQL, MariaDB (InnoDB) | One after the other, by their documented row locks | Reads one state, by their documented snapshot | No |
 
 ### Sessions
 
@@ -251,7 +263,10 @@ through the member routes or through `admin/role-assignments`. Only a member cou
 
 Passwords are hashed with the ASP.NET Core PBKDF2 hasher behind `IIdentityPasswordHasher`. To move from another
 scheme, register an implementation that checks the old hashes and answers `SuccessRehashNeeded`: the password is
-hashed again with the default format at the next sign-in.
+hashed again with the default format at the next sign-in, unless the password changed while that sign-in ran.
+
+`POST me/password` needs the current password. When it changes between the check and the write (another change, a
+reset link), the request is refused like any wrong password (400 `invalid_credentials`) and changes nothing.
 
 ### Two-factor
 
@@ -271,9 +286,50 @@ hashed again with the default format at the next sign-in.
 
 The `admin/*` routes need an administrator (403 otherwise): list users, disable or enable an account (disabling
 closes its sessions), send a password reset link, give or take the administrator flag, manage roles, role
-assignments and resource grants. `DELETE admin/users/{userId}/two-factor` turns off the authenticator of a user who
-lost it: it deletes the secret and the recovery codes and closes the user's sessions. An administrator never
-disables, removes the flag of, or resets the authenticator of their own account through these routes.
+assignments and resource grants. A role name is unique: creating a role with a taken name, or renaming one to it, is
+409 `role_name_taken`, also when another request takes the name at the same moment.
+`DELETE admin/users/{userId}/two-factor` turns off the authenticator of a user who lost it: it deletes the secret and the
+recovery codes and closes the user's sessions. An administrator never disables, removes the flag of, or resets the
+authenticator of their own account through these routes.
+
+The application keeps at least one active administrator, that is an enabled account with the administrator flag: removing
+the flag of the last one, or disabling it, is 409 `last_administrator` and changes nothing. Since nobody acts on their own
+account, this happens when two administrators act on each other at the same moment: the first change passes, the second
+is refused. The rule covers these routes only, not an account the application changes or deletes in the database itself.
+
+### Deleting a user
+
+The package has no route that deletes an account, and no code that does it. Disabling closes the sessions and keeps
+everything else. An application that must delete an account does it itself, in this order:
+
+1. Remove the user from each of their organizations (`DELETE organizations/{organizationId}/members/{userId}`). The last
+   owner is 409 `last_owner`: give the organization another owner first.
+2. Take the administrator flag away (`DELETE admin/users/{userId}/administrator`; 409 `last_administrator` for the last
+   active one).
+3. Disable the account (`POST admin/users/{userId}/disable`): its sessions close, and the impersonations it runs end in the
+   audit trail.
+4. Delete or anonymize the application's own data about the user, then the row, only if the first three steps still hold:
+
+```csharp
+var deleted = await db.Set<LyraUser>()
+    .Where(user => user.Id == userId && user.IsDisabled && !user.IsAdministrator
+        && !db.Set<LyraOrganizationMember>().Any(member => member.UserId == userId))
+    .ExecuteDeleteAsync(cancellationToken); // 0: nothing was deleted, start again from step 1
+```
+
+The foreign keys of the mapping then delete the sessions, refresh tokens, e-mail and second-step tokens, recovery codes,
+role assignments, memberships and resource grants of the account. The package does not do the rest:
+
+- **Rows deleted directly are not checked.** Without steps 1 and 2, an organization can stay without an owner (an
+  administrator then gives it one) and the application without an administrator (no route gives the flag back).
+- **The audit trail stays.** Impersonation rows have no foreign key: they keep the identifiers and addresses of the actor
+  and the target, the reason and the remote address. How long to keep them, and anonymizing them, is the application's
+  decision.
+- **Access tokens** of the account are refused at once by this application, which checks the session on every request. A
+  service that only validates the signature accepts them until they expire (15 minutes by default).
+- **The address is free again.** Whoever registers it gets a new account that inherits nothing, except from
+  `BootstrapAdministrators`: a listed address makes the new account administrator once confirmed. Remove it from the list.
+- **The application's own tables**, files, logs and mail lists: the package knows none of them.
 
 ### Impersonation
 
@@ -478,10 +534,14 @@ gate expects exactly one report per test project.
 - A member who manages an organization without being an owner can remove a member who holds more permissions than they
   do, owners excepted. Changing roles does not allow it: a role the caller may not assign is neither added nor taken
   away.
-- A recovery code accepted while a parallel failed attempt locks the account is spent even though that sign-in is then
-  refused.
-- The serialization of member changes is proven on SQLite only; on other providers it relies on the row lock taken by
-  the first update of the transaction.
+- A recovery code sent for a sign-in that another request finishes, or that a password change ends, at the same moment is
+  spent even though this sign-in is then refused.
+- On SQL Server, the impersonation policy does not read one state of the database: a permission moved from one role or
+  organization to another during the check can be missed, and an organization manager (only with
+  `Impersonation.AllowOrganizationManagers` on) can then start viewing as a member who holds more. The next renewal runs the
+  policy again and ends it, at most one access token lifetime later. The account checks (administrator, disabled) are not
+  concerned.
+- No test runs on SQL Server or MySQL, and the CI only runs SQLite: see Database for what is run where.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
   them.
 - Rate limit counters live in the memory of each instance: behind N instances the effective limit is N times higher,

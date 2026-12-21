@@ -86,7 +86,14 @@ internal sealed class TwoFactorService(
             return wrongPassword;
         }
 
-        if (!await VerifyTotpAsync(user, request!.Code, cancellationToken).ConfigureAwait(false))
+        return await PasswordChecks.SerializedAsync(
+            db, hasher, user, request!.CurrentPassword, token => EnableSerializedAsync(user, request.Code, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    // The code is checked against the secret read under the lock.
+    private async Task<Outcome<RecoveryCodesResponse>> EnableSerializedAsync(LyraUser user, string? code, CancellationToken cancellationToken)
+    {
+        if (!await VerifyTotpAsync(user, code, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidTwoFactorCode;
         }
@@ -106,8 +113,18 @@ internal sealed class TwoFactorService(
             return wrongPassword;
         }
 
-        await TurnOffAsync(user, cancellationToken).ConfigureAwait(false);
-        return null;
+        var changed = await PasswordChecks.SerializedAsync<bool>(
+            db,
+            hasher,
+            user,
+            request!.Password,
+            async token =>
+            {
+                await TurnOffAsync(user, token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return changed.Error;
     }
 
     /// <summary>Turns the authenticator off without any check: removes the secret, the recovery codes and their key, and saves.</summary>

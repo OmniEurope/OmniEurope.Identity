@@ -67,6 +67,10 @@ internal sealed class EmailFlowService(
         await sender.SendEmailConfirmationAsync(user.Email, BuildLink(Email.ConfirmEmailPath, token), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Sets the password with a reset link, closes every session and ends the other links and the sign-ins waiting for their second step:
+    /// all of it, or nothing when the reset is interrupted, and the link then stays usable.
+    /// </summary>
     public async Task<IdentityError?> ResetPasswordAsync(ResetPasswordRequest? request, CancellationToken cancellationToken)
     {
         var weak = InputRules.CheckPassword(request?.NewPassword, options.Value.Passwords.MinimumLength);
@@ -75,14 +79,28 @@ internal sealed class EmailFlowService(
             return weak;
         }
 
-        var userId = await tokens.ConsumeAsync(request!.Token, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
-        var user = userId is null ? null : await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
-        if (user is null)
+        var link = await tokens.FindValidAsync(request!.Token, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
+        if (link is null)
         {
             return IdentityErrors.InvalidToken;
         }
 
-        user.PasswordHash = hasher.HashPassword(request.NewPassword);
+        // Hashing is slow: it runs before the account is locked.
+        var newHash = hasher.HashPassword(request.NewPassword);
+        return await db.SerializedForUserAsync(link.UserId, token => ResetSerializedAsync(request.Token, newHash, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    // The link is used here, under the lock: another use of it, or a password change that ended it, may have come first. An account deleted
+    // meanwhile took its links with it.
+    private async Task<IdentityError?> ResetSerializedAsync(string resetToken, string newHash, CancellationToken cancellationToken)
+    {
+        if (await tokens.ConsumeAsync(resetToken, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false) is not { } userId)
+        {
+            return IdentityErrors.InvalidToken;
+        }
+
+        var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        user.PasswordHash = newHash;
         user.EmailConfirmed = true; // The link reached the inbox: the address is proved.
         LockoutTracker.Reset(user);
         await bootstrap.ApplyAsync(user, cancellationToken).ConfigureAwait(false);

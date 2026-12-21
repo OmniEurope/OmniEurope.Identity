@@ -36,10 +36,16 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
     this one is read from the roles in that mode too: it opens the host's routes behind the
     `LyraIdentity.OrganizationCreator` policy, which the manager could otherwise reach through the target;
   - an administrator views any other non-administrator, inside the named organization when one is given.
-- Each run of the policy reads one state of the database (a repeatable read transaction), and a role is saved in one
-  transaction. A role being saved, or a permission moved from one role or organization to another during the check, never
-  makes the target look like it holds less than it did before and does after. A right given to the target once the check has
-  read the database counts as given after the start (see the limit on the target side below).
+- Each run of the policy reads in one repeatable read transaction, and a role is saved in one transaction. On PostgreSQL
+  and SQLite, where the races were run, the policy reads one state of the database: a role being saved, or a permission
+  moved from one role or organization to another during the check, never makes the target look like it holds less than it
+  did before and does after. MySQL and MariaDB document the same snapshot for InnoDB; nothing was run there. A right given to
+  the target once the check has read the database counts as given after the start (see the limit on the target side below).
+- Limit, SQL Server: repeatable read only locks the rows already read there. A role assignment or a permission added
+  during the check is not blocked and can be missed, so a permission moved during the check can make the target look like it
+  holds less. This only matters to an organization manager (`Impersonation.AllowOrganizationManagers` on), since
+  the permissions are not compared for an administrator. The next renewal runs the policy again and ends the
+  impersonation, at most one access token lifetime later.
 - A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right, the host
   withdrew the opt-in for organization managers) ends the impersonation (`no_longer_allowed`) and gives the actor's own
   token back. Withdrawing the opt-in (and restarting the host) also refuses at once every token of an impersonation an

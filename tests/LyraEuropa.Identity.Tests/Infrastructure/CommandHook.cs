@@ -20,6 +20,9 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
     /// <summary>How many times an armed action ran.</summary>
     public int Fired { get; private set; }
 
+    /// <summary>True when the last armed action ran inside a transaction of the request it stopped.</summary>
+    public bool FiredInTransaction { get; private set; }
+
     /// <summary>Registers the hook on the test context; pass it to <see cref="HostSettings.Services"/>.</summary>
     public Action<IServiceCollection> Register => services => services.ConfigureDbContext<TestDbContext>(options => options.AddInterceptors(this));
 
@@ -41,6 +44,21 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
         }
     }
 
+    /// <summary>
+    /// Runs the action once, just before the next request changes anything: before its first transaction, or before its first INSERT,
+    /// UPDATE or DELETE when it writes outside of one. All it read and checked until then is done, and it holds no lock, so the action
+    /// runs to its end before the request goes on.
+    /// </summary>
+    public void ArmBeforeFirstWrite(Func<Task> run)
+    {
+        lock (gate)
+        {
+            match = command => command.Transaction is null && FirstWord().Match(command.CommandText).Value is ("INSERT" or "UPDATE" or "DELETE");
+            action = run;
+            beforeTransaction = run;
+        }
+    }
+
     public async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
         DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
     {
@@ -48,10 +66,9 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
         lock (gate)
         {
             run = beforeTransaction;
-            beforeTransaction = null;
             if (run is not null)
             {
-                Fired++;
+                Disarm(false);
             }
         }
 
@@ -110,9 +127,7 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
             if (match is not null && match(command))
             {
                 run = action;
-                match = null;
-                action = null;
-                Fired++;
+                Disarm(command.Transaction is not null);
             }
         }
 
@@ -121,6 +136,18 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
             await run();
         }
     }
+
+    private void Disarm(bool inTransaction)
+    {
+        match = null;
+        action = null;
+        beforeTransaction = null;
+        Fired++;
+        FiredInTransaction = inTransaction;
+    }
+
+    [GeneratedRegex("^[A-Z]+")]
+    private static partial Regex FirstWord();
 
     [GeneratedRegex("\"(\\w+)\" = ")]
     private static partial Regex AssignedColumn();
