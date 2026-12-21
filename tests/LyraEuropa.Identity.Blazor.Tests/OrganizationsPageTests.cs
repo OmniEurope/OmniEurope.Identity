@@ -8,14 +8,19 @@ namespace LyraEuropa.Identity.Blazor.Tests;
 public sealed class OrganizationsPageTests : BunitContext
 {
     private static readonly OrganizationMembership Acme = new(Guid.NewGuid(), "Acme", "acme", ["owner"]) { Manages = true };
+    private static readonly RoleSummary ManagerRole = new(Guid.NewGuid(), "manager", ["identity.organization.manage"]);
     private static readonly RoleSummary OwnerRole = new(Guid.NewGuid(), "owner", ["identity.organization.manage"]);
     private static readonly RoleSummary ReaderRole = new(Guid.NewGuid(), "reader", ["project.read"]);
+    private static readonly RoleSummary[] AllRoles = [ManagerRole, OwnerRole, ReaderRole];
     private static readonly OrganizationMembership Globex = new(Guid.NewGuid(), "Globex", "globex", ["reader", "writer"]);
     private static readonly OrganizationMemberSummary Ada = new(Guid.NewGuid(), "ada@example.test", "Ada", ["owner"]);
     private static readonly OrganizationMemberSummary Bob = new(Guid.NewGuid(), "bob@example.test", "Bob", []);
 
     private readonly List<OrganizationMembership> _mine = [Acme, Globex];
     private readonly List<OrganizationMemberSummary> _members = [Ada];
+
+    // What the signed-in user, an owner of Acme and no administrator, holds there: the owner role as the server creates it.
+    private readonly List<string> _held = [.. OwnerRole.Permissions];
     private bool _canCreate = true;
 
     [Fact]
@@ -223,20 +228,130 @@ public sealed class OrganizationsPageTests : BunitContext
     [Fact]
     public async Task Changing_the_roles_of_a_member_sends_the_chosen_roles_by_its_identifier_and_reloads_the_members()
     {
+        _members.Add(Bob with { Roles = ["manager"] });
         var server = Serve();
+        var page = await OpenMembersOfAcme();
+        await Button(page.FindAll("li")[1], "Change roles").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal([("manager", true, false), ("owner", false, false)], RolesOffered(page));
+        await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = false });
+        await RoleBox(page, 1).ChangeAsync(new ChangeEventArgs { Value = true });
+        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+
+        page.WaitForAssertion(() => Assert.Contains("(bob@example.test) owner", page.FindAll("li")[1].TextContent, StringComparison.Ordinal));
+        var sent = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(Assert.Single(server.On(HttpMethod.Put, MemberRolesRoute(Acme, Bob))));
+        Assert.Equal([OwnerRole.Id], sent.RoleIds);
+        Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
+        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+    }
+
+    [Fact]
+    public async Task A_held_role_the_manager_may_not_assign_is_shown_read_only_and_sent_back()
+    {
+        _members.Add(Bob with { Roles = ["reader"] });
+        var server = Serve();
+        var page = await OpenMembersOfAcme();
+        await Button(page.FindAll("li")[1], "Change roles").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal([("manager", false, false), ("owner", false, false), ("reader (you may not change this role)", true, true)], RolesOffered(page));
+        await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = true });
+        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+
+        page.WaitForAssertion(() => Assert.Contains("(bob@example.test) manager, reader", page.FindAll("li")[1].TextContent, StringComparison.Ordinal));
+        var sent = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(Assert.Single(server.On(HttpMethod.Put, MemberRolesRoute(Acme, Bob))));
+        Assert.Equal(new[] { ManagerRole.Id, ReaderRole.Id }.Order(), sent.RoleIds.Order());
+        Assert.Empty(page.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public async Task A_role_only_another_member_holds_is_not_offered_unless_the_manager_may_assign_it()
+    {
+        _members.Add(Bob with { Roles = ["reader"] });
+        Serve();
+        var page = await OpenMembersOfAcme();
+
+        await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
+        Assert.Equal([("manager", false, false), ("owner", true, false)], RolesOffered(page));
+
+        // The administrator adds the permission of "reader" to the owner role: the owner may now hand that role out.
+        _held.Add("project.read");
+        await OpenMembersOfAcmeAsync(page);
+        await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
+        Assert.Equal([("manager", false, false), ("owner", true, false), ("reader", false, false)], RolesOffered(page));
+    }
+
+    [Fact]
+    public async Task The_last_owner_cannot_be_demoted_and_the_page_says_why()
+    {
+        Serve();
         var page = await OpenMembersOfAcme();
         await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
 
-        var boxes = page.FindAll(".oe-identity-member-roles input[type=checkbox]");
-        Assert.Equal([true, false], boxes.Select(box => box.HasAttribute("checked")));
-        await boxes[0].ChangeAsync(new ChangeEventArgs { Value = false });
-        await page.FindAll(".oe-identity-member-roles input[type=checkbox]")[1].ChangeAsync(new ChangeEventArgs { Value = true });
+        await RoleBox(page, 1).ChangeAsync(new ChangeEventArgs { Value = false });
         await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Contains("reader", page.Find("li").TextContent, StringComparison.Ordinal));
-        var sent = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(Assert.Single(server.On(HttpMethod.Put, MemberRolesRoute(Acme, Ada))));
-        Assert.Equal([ReaderRole.Id], sent.RoleIds);
-        Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
+        AssertAlert(page, "An organization keeps at least one owner.");
+        Assert.Contains("(ada@example.test) owner", page.Find("li").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Showing_another_organization_takes_the_members_and_the_role_editor_of_the_previous_one_away_at_once()
+    {
+        var globexMembers = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Serve(first: path => path == MembersRoute(Globex) ? globexMembers.Task : null);
+        var page = await OpenMembersOfAcme();
+        await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
+        Assert.Single(page.FindAll(".oe-identity-member-roles"));
+
+        var opening = Button(Row(page, "Globex"), "Members").ClickAsync(new MouseEventArgs());
+
+        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Empty(page.FindAll("li"));
+        Assert.Empty(page.FindAll("#oe-identity-members"));
+
+        globexMembers.SetResult(FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Bob }));
+        await opening;
+
+        page.WaitForAssertion(() => Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent));
+        Assert.Contains("Bob", Assert.Single(page.FindAll("li")).TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain(page.FindAll("li button"), button => button.TextContent == "Change roles");
+        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+    }
+
+    [Fact]
+    public async Task The_late_answers_of_the_previous_organization_are_ignored()
+    {
+        var acmeMembers = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Serve(first: path => path == MembersRoute(Acme) ? acmeMembers.Task
+            : path == MembersRoute(Globex) ? Task.FromResult(FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Bob }))
+            : null);
+        var page = RenderLoaded();
+        var openingAcme = OpenMembersOfAcmeAsync(page);
+        await Button(Row(page, "Globex"), "Members").ClickAsync(new MouseEventArgs());
+        page.WaitForAssertion(() => Assert.Contains("Bob", Assert.Single(page.FindAll("li")).TextContent, StringComparison.Ordinal));
+
+        acmeMembers.SetResult(FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Ada }));
+        await openingAcme;
+
+        Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent);
+        Assert.Contains("Bob", Assert.Single(page.FindAll("li")).TextContent, StringComparison.Ordinal);
+        Assert.DoesNotContain(page.FindAll("li button"), button => button.TextContent == "Change roles");
+    }
+
+    [Fact]
+    public async Task No_other_organization_is_shown_while_a_role_change_is_saved()
+    {
+        var saved = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Serve(first: path => path == MemberRolesRoute(Acme, Ada) ? saved.Task : null);
+        var page = await OpenMembersOfAcme();
+        await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
+
+        var saving = page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+
+        page.WaitForAssertion(() => Assert.All(page.FindAll("tbody tr"), row => Assert.True(Button(row, "Members").HasAttribute("disabled"))));
+        saved.SetResult(AdminPageServer.NoContent());
+        await saving;
+        page.WaitForAssertion(() => Assert.All(page.FindAll("tbody tr"), row => Assert.False(Button(row, "Members").HasAttribute("disabled"))));
         Assert.Empty(page.FindAll(".oe-identity-member-roles"));
     }
 
@@ -387,11 +502,17 @@ public sealed class OrganizationsPageTests : BunitContext
         Task<HttpResponseMessage>? pendingAdd = null,
         Func<HttpResponseMessage>? me = null,
         Func<HttpResponseMessage>? assignable = null,
-        Func<HttpResponseMessage>? roles = null)
+        Func<HttpResponseMessage>? roles = null,
+        Func<string, Task<HttpResponseMessage>?>? first = null)
     {
         AdminPageServer? server = null;
         server = AdminPageServer.Wire(this, (method, path, _) =>
         {
+            if (first?.Invoke(path) is { } answer)
+            {
+                return answer;
+            }
+
             if (path == IdentityRoutes.Me && method == HttpMethod.Get)
             {
                 return Task.FromResult(me?.Invoke() ?? FakeIdentityServer.Json(
@@ -405,7 +526,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
             if (path == RolesRoute(Acme) && method == HttpMethod.Get)
             {
-                return Task.FromResult(assignable?.Invoke() ?? FakeIdentityServer.Json(new List<RoleSummary> { OwnerRole, ReaderRole }));
+                return Task.FromResult(assignable?.Invoke() ?? FakeIdentityServer.Json(RolesOfAcme()));
             }
 
             if (method == HttpMethod.Put && _members.Any(member => path == MemberRolesRoute(Acme, member)))
@@ -419,7 +540,7 @@ public sealed class OrganizationsPageTests : BunitContext
             }
 
             return ServeMember(method, path, remove);
-        });
+        }, administrator: false);
         return server;
     }
 
@@ -492,9 +613,41 @@ public sealed class OrganizationsPageTests : BunitContext
     {
         var ids = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(request).RoleIds;
         var index = _members.FindIndex(member => path == MemberRolesRoute(Acme, member));
-        _members[index] = _members[index] with { Roles = [.. new[] { OwnerRole, ReaderRole }.Where(role => ids.Contains(role.Id)).Select(role => role.Name)] };
+        return Replaced(index, ids);
+    }
+
+    // The roles as the server lists them to this owner: those within what it holds, with their permissions, and the others the members hold,
+    // by name only.
+    private List<OrganizationRoleSummary> RolesOfAcme() =>
+        [.. AllRoles.Where(role => MayAssign(role) || _members.Exists(member => member.Roles.Contains(role.Name)))
+            .Select(role => new OrganizationRoleSummary(role.Id, role.Name, MayAssign(role), MayAssign(role) ? role.Permissions : null))];
+
+    private bool MayAssign(RoleSummary role) => role.Permissions.All(_held.Contains);
+
+    // The server's two refusals of a role change: a role taken away or added that the caller may not assign, then the last owner.
+    private HttpResponseMessage Replaced(int index, IReadOnlyList<Guid> ids)
+    {
+        var member = _members[index];
+        if (AllRoles.Any(role => member.Roles.Contains(role.Name) != ids.Contains(role.Id) && !MayAssign(role)))
+        {
+            return FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        }
+
+        if (member.Roles.Contains(OwnerRole.Name) && !ids.Contains(OwnerRole.Id) && _members.Count(other => other.Roles.Contains(OwnerRole.Name)) == 1)
+        {
+            return FakeIdentityServer.Problem(HttpStatusCode.Conflict, IdentityErrorCodes.LastOwner);
+        }
+
+        _members[index] = member with { Roles = [.. AllRoles.Where(role => ids.Contains(role.Id)).Select(role => role.Name)] };
         return AdminPageServer.NoContent();
     }
+
+    private static List<(string Label, bool Checked, bool ReadOnly)> RolesOffered(IRenderedComponent<Organizations> page) =>
+        [.. page.FindAll(".oe-identity-member-roles label").Select(label =>
+            (label.TextContent.Trim(), label.QuerySelector("input")!.HasAttribute("checked"), label.QuerySelector("input")!.HasAttribute("disabled")))];
+
+    private static IElement RoleBox(IRenderedComponent<Organizations> page, int index) =>
+        page.FindAll(".oe-identity-member-roles input[type=checkbox]")[index];
 
     private static string RolesRoute(OrganizationMembership organization) =>
         IdentityRoutes.OrganizationRoles.Replace("{organizationId}", organization.OrganizationId.ToString(), StringComparison.Ordinal);
@@ -505,8 +658,14 @@ public sealed class OrganizationsPageTests : BunitContext
 
     private HttpResponseMessage Added(RecordedRequest request)
     {
-        var email = AdminPageServer.Body<AddOrganizationMemberRequest>(request).Email;
-        _members.Add(new OrganizationMemberSummary(Guid.NewGuid(), email, email.Split('@')[0], []));
-        return AdminPageServer.NoContent();
+        var sent = AdminPageServer.Body<AddOrganizationMemberRequest>(request);
+        var index = _members.FindIndex(member => member.Email == sent.Email);
+        if (index < 0)
+        {
+            index = _members.Count;
+            _members.Add(new OrganizationMemberSummary(Guid.NewGuid(), sent.Email, sent.Email.Split('@')[0], []));
+        }
+
+        return Replaced(index, sent.RoleIds);
     }
 }

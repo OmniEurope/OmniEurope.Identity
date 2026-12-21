@@ -11,8 +11,10 @@ namespace LyraEuropa.Identity.Internal;
 /// <item>holds an owner role in <see cref="IdentityAuthorizationMode.None"/> (where every member holds every permission, so the
 /// management permission alone would let any member manage), or holds the <see cref="IdentityPermissions.ManageOrganization"/>
 /// permission through the roles held in that organization in the other modes;</item>
-/// <item>assigns only roles whose permissions are all among the permissions of the roles the caller holds in that organization
-/// (an owner holds exactly the permissions of the owner role, nothing more), and assigns an owner role only when holding one;</item>
+/// <item>gives and takes away only roles it may assign: those whose permissions are all among the permissions of the roles the caller
+/// holds in that organization (an owner holds exactly the permissions of the owner role, nothing more), and an owner role only when
+/// holding one. A change that would take away or add any other role is refused whole; a role the member holds and keeps is not a
+/// change, whoever may assign it;</item>
 /// <item>removes or changes the roles of an owner only when holding an owner role.</item>
 /// </list>
 /// Adding a member by its address also needs an administrator or an organization creator (see
@@ -101,9 +103,10 @@ internal sealed class OrganizationService(
     /// <summary>
     /// Adds the account that uses an address, or replaces the roles of a member, for an administrator or an organization creator who
     /// manages the organization. The answer is the same whether or not an account uses the address: every refusal that does not depend on
-    /// the account (the caller's rights, the address format, the roles) comes before the account is looked up, and an address no account
-    /// uses (or, when addresses must be confirmed, whose account has not confirmed it) changes nothing and answers as a success. Only a
-    /// member's own facts (an owner's roles, the last owner) refuse afterwards, and the member listing shows them already.
+    /// the account (the caller's rights, the address format, unknown roles) comes before the account is looked up; a role the caller may
+    /// not assign is refused for every address but those of the members holding it; and an address no account uses (or, when addresses
+    /// must be confirmed, whose account has not confirmed it) changes nothing and answers as a success. Only a member's own facts (the
+    /// roles it holds, the last owner) make the answer differ, and the member listing shows them already.
     /// </summary>
     public Task<IdentityError?> AddMemberAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken) =>
         db.SerializedForOrganizationAsync(organizationId, token => AddMemberSerializedAsync(actorId, organizationId, request, token), cancellationToken);
@@ -113,8 +116,11 @@ internal sealed class OrganizationService(
         Guid actorId, Guid organizationId, Guid userId, SetOrganizationMemberRolesRequest? request, CancellationToken cancellationToken) =>
         db.SerializedForOrganizationAsync(organizationId, token => SetMemberRolesSerializedAsync(actorId, organizationId, userId, request, token), cancellationToken);
 
-    /// <summary>The roles the caller may hand out in that organization: every role for an administrator, else those within its own.</summary>
-    public async Task<Outcome<IReadOnlyList<RoleSummary>>> AssignableRolesAsync(Guid actorId, Guid organizationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The roles a manager needs to change the roles of the members: those it may assign there, with their permissions, and those a member
+    /// holds there without the manager being able to assign them, by identifier and name only (the member listing shows these names).
+    /// </summary>
+    public async Task<Outcome<IReadOnlyList<OrganizationRoleSummary>>> ListRolesAsync(Guid actorId, Guid organizationId, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
         if (manager.Error is not null)
@@ -122,13 +128,19 @@ internal sealed class OrganizationService(
             return manager.Error;
         }
 
-        var roles = await db.Roles.AsNoTracking().OrderBy(role => role.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var grants = await db.RolePermissions.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        var held = manager.Value!.IsAdministrator ? null : await HeldPermissionsAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
-        var assignable = roles.Where(role => held is null
-            || ((!role.IsOwnerRole || manager.Value.IsOwner) && grants.Where(grant => grant.RoleId == role.Id).All(grant => held.Contains(grant.Permission))));
-        return new Outcome<IReadOnlyList<RoleSummary>>(
-            [.. assignable.Select(role => new RoleSummary(role.Id, role.Name, [.. grants.Where(grant => grant.RoleId == role.Id).Select(grant => grant.Permission).Order(StringComparer.Ordinal)]))],
+        var assignable = await (await AssignableRolesAsync(manager.Value!, actorId, organizationId, cancellationToken).ConfigureAwait(false))
+            .Select(role => role.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var roles = await db.Roles.AsNoTracking()
+            .Where(role => assignable.Contains(role.Id)
+                || db.Members.Any(member => member.OrganizationId == organizationId
+                    && db.UserRoles.Any(assignment => assignment.RoleId == role.Id && assignment.UserId == member.UserId && assignment.OrganizationId == organizationId)))
+            .OrderBy(role => role.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var grants = (await db.RolePermissions.AsNoTracking().Where(grant => assignable.Contains(grant.RoleId)).ToListAsync(cancellationToken).ConfigureAwait(false))
+            .ToLookup(grant => grant.RoleId, grant => grant.Permission);
+        return new Outcome<IReadOnlyList<OrganizationRoleSummary>>(
+            [.. roles.Select(role => assignable.Contains(role.Id)
+                ? new OrganizationRoleSummary(role.Id, role.Name, Assignable: true, [.. grants[role.Id].Order(StringComparer.Ordinal)])
+                : new OrganizationRoleSummary(role.Id, role.Name, Assignable: false, Permissions: null))],
             null);
     }
 
@@ -151,7 +163,7 @@ internal sealed class OrganizationService(
             return IdentityErrors.Forbidden;
         }
 
-        var roles = await CheckRolesAsync(manager.Value, actorId, organizationId, request?.RoleIds, cancellationToken).ConfigureAwait(false);
+        var roles = await ReadRolesAsync(request?.RoleIds, cancellationToken).ConfigureAwait(false);
         if (roles.Error is not null)
         {
             return roles.Error;
@@ -162,9 +174,9 @@ internal sealed class OrganizationService(
             return IdentityErrors.Validation("Give the e-mail address of the account to add.");
         }
 
-        // From here on the account decides: an address no account may join with changes nothing and answers as the success below.
+        // An address no account may join with goes through the same check of the roles as an account that is not a member.
         var user = await FindUserAsync(request!.Email, cancellationToken).ConfigureAwait(false);
-        return user is null ? null : await ReplaceRolesAsync(manager.Value, organizationId, user.Id, roles.Value!, cancellationToken).ConfigureAwait(false);
+        return await ReplaceRolesAsync(manager.Value, actorId, organizationId, user?.Id, roles.Value!, cancellationToken).ConfigureAwait(false);
     }
 
     // Runs under the organization lock, like AddMemberSerializedAsync.
@@ -183,7 +195,7 @@ internal sealed class OrganizationService(
             return IdentityErrors.Validation("Give the roles of the member; an empty list takes every role away.");
         }
 
-        var roles = await CheckRolesAsync(manager.Value!, actorId, organizationId, request.RoleIds, cancellationToken).ConfigureAwait(false);
+        var roles = await ReadRolesAsync(request.RoleIds, cancellationToken).ConfigureAwait(false);
         if (roles.Error is not null)
         {
             return roles.Error;
@@ -195,12 +207,11 @@ internal sealed class OrganizationService(
             return IdentityErrors.NotFound("No such member.");
         }
 
-        return await ReplaceRolesAsync(manager.Value!, organizationId, userId, roles.Value!, cancellationToken).ConfigureAwait(false);
+        return await ReplaceRolesAsync(manager.Value!, actorId, organizationId, userId, roles.Value!, cancellationToken).ConfigureAwait(false);
     }
 
-    // The roles asked for: at most MaximumRolesPerMember, all existing, all of them the caller may hand out.
-    private async Task<Outcome<RoleChange>> CheckRolesAsync(
-        Manager manager, Guid actorId, Guid organizationId, IReadOnlyList<Guid>? requested, CancellationToken cancellationToken)
+    // The roles asked for: at most MaximumRolesPerMember, all existing. Whether the caller may assign them depends on the roles held.
+    private async Task<Outcome<RequestedRoles>> ReadRolesAsync(IReadOnlyList<Guid>? requested, CancellationToken cancellationToken)
     {
         var roleIds = (requested ?? []).Distinct().ToList();
         if (roleIds.Count > MaximumRolesPerMember)
@@ -210,27 +221,40 @@ internal sealed class OrganizationService(
 
         var owners = await db.Roles.AsNoTracking().Where(role => roleIds.Contains(role.Id)).Select(role => role.IsOwnerRole)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (owners.Count != roleIds.Count)
-        {
-            return IdentityErrors.NotFound("No such role.");
-        }
-
-        var change = new RoleChange(roleIds, KeepsOwner: owners.Contains(true));
-        var refused = await CheckAssignableAsync(manager, actorId, organizationId, roleIds, change.KeepsOwner, cancellationToken).ConfigureAwait(false);
-        return refused is null ? change : refused;
+        return owners.Count == roleIds.Count ? new RequestedRoles(roleIds, IncludesOwner: owners.Contains(true)) : IdentityErrors.NotFound("No such role.");
     }
 
-    private async Task<IdentityError?> ReplaceRolesAsync(Manager manager, Guid organizationId, Guid userId, RoleChange change, CancellationToken cancellationToken)
+    // Applies the difference between the roles held and the roles asked for, once every role taken away or added is one the caller may
+    // assign: a role the caller cannot give back is never lost, and a role that stays is left untouched. Without an account (null) nothing
+    // is held and nothing changes, but the roles asked for are refused exactly as for an account that is not a member.
+    private async Task<IdentityError?> ReplaceRolesAsync(
+        Manager manager, Guid actorId, Guid organizationId, Guid? userId, RequestedRoles requested, CancellationToken cancellationToken)
     {
-        var refused = await CheckOwnerChangeAsync(manager, organizationId, userId, change.KeepsOwner, cancellationToken).ConfigureAwait(false);
+        var held = await db.UserRoles.AsNoTracking().Where(role => role.UserId == userId && role.OrganizationId == organizationId).Select(role => role.RoleId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var removed = held.Except(requested.RoleIds).ToList();
+        var added = requested.RoleIds.Except(held).ToList();
+        var assignable = await AssignableRolesAsync(manager, actorId, organizationId, cancellationToken).ConfigureAwait(false);
+        if (await assignable.CountAsync(role => removed.Contains(role.Id) || added.Contains(role.Id), cancellationToken).ConfigureAwait(false) != removed.Count + added.Count)
+        {
+            return IdentityErrors.Forbidden;
+        }
+
+        if (userId is not { } memberId)
+        {
+            return null;
+        }
+
+        var refused = await CheckOwnerChangeAsync(manager, organizationId, memberId, requested.IncludesOwner, cancellationToken).ConfigureAwait(false);
         if (refused is not null)
         {
             return refused;
         }
 
-        await EnsureMemberAsync(organizationId, userId, cancellationToken).ConfigureAwait(false);
-        await db.UserRoles.Where(role => role.UserId == userId && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        db.UserRoles.AddRange(change.RoleIds.Select(roleId => new LyraUserRole { Id = Guid.NewGuid(), UserId = userId, RoleId = roleId, OrganizationId = organizationId }));
+        await EnsureMemberAsync(organizationId, memberId, cancellationToken).ConfigureAwait(false);
+        await db.UserRoles.Where(role => role.UserId == memberId && role.OrganizationId == organizationId && removed.Contains(role.RoleId))
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        db.UserRoles.AddRange(added.Select(roleId => new LyraUserRole { Id = Guid.NewGuid(), UserId = memberId, RoleId = roleId, OrganizationId = organizationId }));
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return null;
     }
@@ -275,24 +299,19 @@ internal sealed class OrganizationService(
         return allowed ? new Manager(IsAdministrator: false, isOwner) : IdentityErrors.Forbidden;
     }
 
-    // A non-administrator never hands out more than it holds in this organization, and never makes an owner without being one.
-    private async Task<IdentityError?> CheckAssignableAsync(
-        Manager manager, Guid actorId, Guid organizationId, List<Guid> roleIds, bool assignsOwner, CancellationToken cancellationToken)
+    // The roles the caller may give and take away: every role for an administrator; otherwise those carrying no more than the caller holds
+    // in this organization, and an owner role only for an owner.
+    private async Task<IQueryable<LyraRole>> AssignableRolesAsync(Manager manager, Guid actorId, Guid organizationId, CancellationToken cancellationToken)
     {
+        var roles = db.Roles.AsNoTracking();
         if (manager.IsAdministrator)
         {
-            return null;
-        }
-
-        if (assignsOwner && !manager.IsOwner)
-        {
-            return IdentityErrors.Forbidden;
+            return roles;
         }
 
         var held = await HeldPermissionsAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
-        var exceeds = await db.RolePermissions.AsNoTracking()
-            .AnyAsync(grant => roleIds.Contains(grant.RoleId) && !held.Contains(grant.Permission), cancellationToken).ConfigureAwait(false);
-        return exceeds ? IdentityErrors.Forbidden : null;
+        return roles.Where(role => (!role.IsOwnerRole || manager.IsOwner)
+            && !db.RolePermissions.Any(grant => grant.RoleId == role.Id && !held.Contains(grant.Permission)));
     }
 
     private Task<List<string>> HeldPermissionsAsync(Guid actorId, Guid organizationId, CancellationToken cancellationToken) =>
@@ -364,5 +383,5 @@ internal sealed class OrganizationService(
 
     private sealed record Manager(bool IsAdministrator, bool IsOwner);
 
-    private sealed record RoleChange(List<Guid> RoleIds, bool KeepsOwner);
+    private sealed record RequestedRoles(List<Guid> RoleIds, bool IncludesOwner);
 }

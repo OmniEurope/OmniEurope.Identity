@@ -285,6 +285,9 @@ public sealed class OrganizationManagementTests
     [InlineData("each leaves", IdentityErrorCodes.LastOwner)]
     [InlineData("remove each other", IdentityErrorCodes.Forbidden)]
     [InlineData("demote each other", IdentityErrorCodes.Forbidden)]
+    [InlineData("demote each other by identifier", IdentityErrorCodes.Forbidden)]
+    [InlineData("each steps down by identifier", IdentityErrorCodes.LastOwner)]
+    [InlineData("administrator demotes both by identifier", IdentityErrorCodes.LastOwner)]
     [InlineData("administrator unassigns both", IdentityErrorCodes.LastOwner)]
     public async Task Two_owners_changed_at_the_same_moment_leave_exactly_one_owner(string race, string loserCode)
     {
@@ -333,6 +336,12 @@ public sealed class OrganizationManagementTests
             "each leaves" => host.SendAsync(HttpMethod.Delete, $"{members}/{actor.UserId}", null, actor.AccessToken),
             "remove each other" => host.SendAsync(HttpMethod.Delete, $"{members}/{target.UserId}", null, actor.AccessToken),
             "demote each other" => host.PostAsync(members, new AddOrganizationMemberRequest(target.Email, []), actor.AccessToken),
+            "demote each other by identifier" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
+            "each steps down by identifier" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{actor.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
+            "administrator demotes both by identifier" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), admin.AccessToken),
             _ => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(target.UserId, ownerRoleId, organizationId), admin.AccessToken),
         };
     }

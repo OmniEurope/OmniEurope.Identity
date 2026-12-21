@@ -42,7 +42,7 @@ internal static class OrganizationEndpoints
             ProblemResults.From(await service.SetMemberRolesAsync(CurrentUser.Id(user), organizationId, userId, request, cancellationToken).ConfigureAwait(false), TypedResults.NoContent))
             .WithoutImpersonation();
         organizations.MapGet(IdentityRoutes.OrganizationRoles, async (Guid organizationId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
-            ProblemResults.From(await service.AssignableRolesAsync(CurrentUser.Id(user), organizationId, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
+            ProblemResults.From(await service.ListRolesAsync(CurrentUser.Id(user), organizationId, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
         organizations.MapDelete(IdentityRoutes.OrganizationMember, async (
             Guid organizationId, Guid userId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
             ProblemResults.From(await service.RemoveMemberAsync(CurrentUser.Id(user), organizationId, userId, cancellationToken).ConfigureAwait(false), TypedResults.NoContent))

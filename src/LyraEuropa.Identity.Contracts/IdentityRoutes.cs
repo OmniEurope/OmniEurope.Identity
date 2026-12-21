@@ -107,10 +107,16 @@ public static class IdentityRoutes
     /// <summary>DELETE, organization managers: removes a member and the roles held in the organization.</summary>
     public const string OrganizationMember = "organizations/{organizationId}/members/{userId}";
 
-    /// <summary>PUT <see cref="SetOrganizationMemberRolesRequest"/>, organization managers: replaces the roles of a member of that organization.</summary>
+    /// <summary>
+    /// PUT <see cref="SetOrganizationMemberRolesRequest"/>, organization managers: replaces the roles of a member of that organization; refused
+    /// when it takes away or adds a role the caller may not assign.
+    /// </summary>
     public const string OrganizationMemberRoles = "organizations/{organizationId}/members/{userId}/roles";
 
-    /// <summary>GET, organization managers: the <see cref="RoleSummary"/> list of the roles the caller may hand out in that organization.</summary>
+    /// <summary>
+    /// GET, organization managers: the <see cref="OrganizationRoleSummary"/> list of the roles the caller may assign in that organization and
+    /// of the other roles its members hold there.
+    /// </summary>
     public const string OrganizationRoles = "organizations/{organizationId}/roles";
 
     /// <summary>

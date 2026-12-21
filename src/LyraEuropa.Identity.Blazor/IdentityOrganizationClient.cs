@@ -41,10 +41,13 @@ public sealed class IdentityOrganizationClient
     public Task<IdentityCallResult> AddMemberAsync(Guid organizationId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default) =>
         _transport.SendAsync(IdentityHttpClients.Authorized, HttpMethod.Post, Members(organizationId), request, cancellationToken);
 
-    /// <summary>Replaces the roles a member holds in an organization; organization managers.</summary>
+    /// <summary>
+    /// Replaces the roles a member holds in an organization; organization managers. The server refuses the whole change when it takes away or
+    /// adds a role the caller may not assign: keep the held roles <see cref="ListRolesAsync"/> gives as not assignable in the request.
+    /// </summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="userId">The member.</param>
-    /// <param name="request">Roles given in the organization.</param>
+    /// <param name="request">Every role the member keeps or gets in the organization.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     public Task<IdentityCallResult> SetMemberRolesAsync(
         Guid organizationId, Guid userId, SetOrganizationMemberRolesRequest request, CancellationToken cancellationToken = default) =>
@@ -52,11 +55,11 @@ public sealed class IdentityOrganizationClient
             IdentityRoutes.OrganizationMemberRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal)
                 .Replace("{userId}", userId.ToString(), StringComparison.Ordinal), request, cancellationToken);
 
-    /// <summary>The roles the signed-in manager may hand out in an organization.</summary>
+    /// <summary>The roles the signed-in manager may assign in an organization, and the other roles its members hold there.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    public Task<IdentityCallResult<List<RoleSummary>>> ListAssignableRolesAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
-        _transport.SendAsync<List<RoleSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get,
+    public Task<IdentityCallResult<List<OrganizationRoleSummary>>> ListRolesAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        _transport.SendAsync<List<OrganizationRoleSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get,
             IdentityRoutes.OrganizationRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal), null, cancellationToken);
 
     /// <summary>Removes a member from an organization.</summary>

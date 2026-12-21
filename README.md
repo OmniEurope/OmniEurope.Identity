@@ -188,8 +188,11 @@ removing one) needs an administrator, or in that organization:
 
 - in `None` mode, the owner role (every member holds every permission in that mode, so the permission alone would let
   any member manage); in the other modes, the `identity.organization.manage` permission through the roles held there;
-- assigning only roles whose permissions are all among the permissions of the roles the caller holds there. An owner
-  holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
+- giving and taking away only assignable roles: those whose permissions are all among the permissions of the roles the
+  caller holds there. An owner holds exactly the permissions of the owner role: an administrator adds to that role what
+  owners may hand out. A change that would take away or add any other role is refused whole (403 `forbidden`, nothing
+  changed), so a manager never makes a member lose a role it could not give back; a role the member holds and the
+  request keeps is left as it is. Removing a member takes all its roles away and does not follow this rule;
 - holding the owner role to assign the owner role, or to remove an owner or change its roles.
 
 `GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
@@ -200,17 +203,20 @@ using that address) needs, on top of managing the organization, an administrator
 manager gets 403 `forbidden` for every address, before the address is read. Every manager changes the roles of a member
 by its identifier with `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`;
 an empty list takes every role away, a missing list is 400 `validation_failed`, a user who is not a member of that
-organization is 404 `not_found`, unknown or not), and `GET organizations/{organizationId}/roles` lists the roles the
-caller may hand out there, under the rules above.
+organization is 404 `not_found`, unknown or not). The list names every role the member keeps or gets, the held roles
+the caller may not assign included. `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`) gives what
+that takes: the roles the caller may assign there (`Assignable`, with their permissions), and the identifier and name of
+the other roles the members hold there, whose names the member listing shows already.
 
 For those allowed to add, `POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
 an address no account uses changes nothing, and so does, when e-mail confirmation is required, an account whose
 address is not confirmed (an address nobody proved cannot join an organization). The refusals that do not depend on
 the account come first and are the same for every address: 404 `not_found` for an unknown organization or role, 403
-`forbidden` for a caller who may not manage or may not hand out those roles, 400 `validation_failed` for a missing or
-malformed address. Only a member's own facts refuse afterwards (403 for an owner's roles, 409 `last_owner`), and the
-member listing shows them already. Without required confirmation an owner adds any account, so the address it was
-registered with proves nothing.
+`forbidden` for a caller who may not manage, 400 `validation_failed` for a missing or malformed address. A role the
+caller may not assign is 403 `forbidden` for every address too, except that of a member who holds it already. Only a
+member's own facts make the answer differ (403 for a role it holds that the request leaves out and the caller may not
+assign, or for an owner's roles; 409 `last_owner`), and the member listing shows them already. Without required
+confirmation any account can be added, so the address it was registered with proves nothing.
 
 The account is added without being asked, and the member listing then shows its name and address to every member:
 whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
@@ -280,16 +286,17 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 - **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator. An
   administrator views any other user; with an organization named, the user must be a member of it. With
   `AllowOrganizationManagers` on (organizations enabled), an organization manager names the organization, which they
-  must manage, and views only a member who is
-  neither an owner nor a manager in any of their organizations, whose organizations are all managed by the caller, and
-  whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the same scope. The
-  check runs again at every token renewal; a renewal that fails it ends the impersonation and gives the actor's token
-  back.
+  must manage, and views only a member who is neither an owner nor a manager in any of their organizations, whose
+  organizations are all managed by the caller, who is not an organization creator unless the caller is one too (in every
+  authorization mode), and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in
+  the same scope. The check runs again at every token renewal; a renewal that fails it ends the impersonation and gives
+  the actor's token back.
 - **Refusals.** An actor who is not an administrator gets 403 `forbidden` whatever the request names, before any
   lookup, unless `AllowOrganizationManagers` is on and the actor manages an organization. An organization manager learns nothing about accounts outside the
   organization they name: an organization they do not manage, or that does not exist, is 403 `forbidden` whoever is
   named; inside it, an unknown id and an account that is not a member are the same 404 `not_found` ("No such
-  member."); a member they may not view as (administrator, disabled, owner or manager, or holding more than them) is
+  member."); a member they may not view as (administrator, disabled, owner or manager, organization creator when they
+  are not one, or holding more than them) is
   403 `forbidden` whatever the reason; naming themselves is 400 `validation_failed`. An administrator, who can list
   every account, gets the precise answers: 404 `not_found` for an unknown user, organization or non-member, 400
   `validation_failed` for themselves or a disabled account, 403 `forbidden` for an administrator.
@@ -439,9 +446,9 @@ gate expects exactly one report per test project.
 
 ## Known limitations
 
-- Adding a member to an organization needs no consent from that user: an owner adds any existing account by its
-  address, and the answer tells whether the address has an account. Invitations accepted by the invited user are not
-  in 1.0.
+- Adding a member to an organization needs no consent from that user: an administrator or an organization creator adds
+  any existing account by its address, and the member listing then tells whether the address has an account.
+  Invitations accepted by the invited user do not exist.
 - E-mails are sent during the request through `IIdentityEmailSender`: a slow or failing mail service makes the reset
   and confirmation answers slower or failing for existing accounts only, and the registration answer different in time
   for a new and a known address. Queue the mail in the sender to avoid it.
@@ -454,8 +461,9 @@ gate expects exactly one report per test project.
   the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
   second use.
 - Turning one's own authenticator off keeps the other sessions open (changing the password closes them).
-- A member who manages an organization without being an owner can remove, or replace the roles of, a member who holds
-  more permissions than they do, owners excepted: only what is assigned is checked against the caller's permissions.
+- A member who manages an organization without being an owner can remove a member who holds more permissions than they
+  do, owners excepted. Changing roles does not allow it: a role the caller may not assign is neither added nor taken
+  away.
 - A recovery code accepted while a parallel failed attempt locks the account is spent even though that sign-in is then
   refused.
 - The serialization of member changes is proven on SQLite only; on other providers it relies on the row lock taken by

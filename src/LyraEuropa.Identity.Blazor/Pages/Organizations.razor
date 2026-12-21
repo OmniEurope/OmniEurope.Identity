@@ -37,7 +37,7 @@
                             <td>@string.Join(", ", organization.Roles)</td>
                             <td>
                                 <button type="button" disabled="@(Current.Id == organization.OrganizationId)" @onclick="() => Current.Select(organization.OrganizationId)">Work in it</button>
-                                <button type="button" @onclick="() => ShowMembersAsync(organization)">Members</button>
+                                <button type="button" disabled="@_busy" @onclick="() => ShowMembersAsync(organization)">Members</button>
                             </td>
                         </tr>
                     }
@@ -56,7 +56,7 @@
                     <li>
                         @member.DisplayName (@member.Email) @string.Join(", ", member.Roles)
                         <button type="button" disabled="@_busy" @onclick="() => RemoveAsync(member)">Remove</button>
-                        @if (_assignable is not null)
+                        @if (_roles is not null)
                         {
                             <button type="button" disabled="@_busy" @onclick="() => EditRoles(member)">Change roles</button>
                         }
@@ -72,17 +72,25 @@
                 <ViewAsForm @key="_viewAs.UserId" TargetId="_viewAs.UserId" TargetName="@_viewAs.DisplayName" TargetEmail="@_viewAs.Email"
                             OrganizationId="_shown.OrganizationId" OnCancel="() => _viewAs = null" />
             }
-            @* "Change roles" is offered only once the assignable roles are known, and showing other members clears both. *@
+            @* A held role the user may not assign is shown checked and read-only, and sent back: the server refuses a change that drops it. *@
             @if (_editing is not null)
             {
                 <form class="oe-identity-member-roles" @onsubmit="SaveRolesAsync" @onsubmit:preventDefault>
                     <fieldset>
                         <legend>Roles of @_editing.DisplayName</legend>
-                        @foreach (var role in _assignable!)
+                        @foreach (var role in _editable)
                         {
                             <label>
-                                <input type="checkbox" checked="@_chosen.Contains(role.Id)" @onchange="() => Toggle(role.Id)" />
-                                @role.Name
+                                @if (role.Assignable)
+                                {
+                                    <input type="checkbox" checked="@_chosen.Contains(role.Id)" @onchange="() => Toggle(role.Id)" />
+                                    @role.Name
+                                }
+                                else
+                                {
+                                    <input type="checkbox" checked disabled />
+                                    @($"{role.Name} (you may not change this role)")
+                                }
                             </label>
                         }
                     </fieldset>
@@ -134,11 +142,13 @@
     private bool _busy;
     private bool _impersonationEnabled;
     private bool _canCreate;
-    private List<RoleSummary>? _assignable;
+    private List<OrganizationRoleSummary>? _roles;
     private OrganizationMemberSummary? _editing;
+    private List<OrganizationRoleSummary> _editable = [];
     private HashSet<Guid> _chosen = [];
     private OrganizationMemberSummary? _viewAs;
     private ClaimsPrincipal _user = new();
+    private int _showing;
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -177,21 +187,33 @@
 
     private async Task ShowMembersAsync(OrganizationMembership organization)
     {
+        // Everything shown belongs to one organization: it goes before the first await, so no member, role or form of the previous one is
+        // left on the page once _shown names the next one, and the answers that arrive after another request started are dropped.
+        var showing = ++_showing;
         _shown = organization;
-        _viewAs = null;
+        _members = null;
+        _roles = null;
         _editing = null;
+        _viewAs = null;
         _addedAddress = null;
-        var result = await Client.ListMembersAsync(organization.OrganizationId);
-        _error = result.ErrorCode;
-        _members = result.Value;
-        // A manager changes the roles of the members, among the roles it may hand out there.
-        _assignable = organization.Manages && result.Succeeded ? (await Client.ListAssignableRolesAsync(organization.OrganizationId)).Value : null;
+        var members = await Client.ListMembersAsync(organization.OrganizationId);
+        // A manager changes the roles of the members; the server says which roles it may assign there and which ones the members hold.
+        var roles = organization.Manages && members.Succeeded ? (await Client.ListRolesAsync(organization.OrganizationId)).Value : null;
+        if (showing != _showing)
+        {
+            return;
+        }
+
+        _error = members.ErrorCode;
+        _members = members.Value;
+        _roles = roles;
     }
 
     private void EditRoles(OrganizationMemberSummary member)
     {
         _editing = member;
-        _chosen = [.. _assignable!.Where(role => member.Roles.Contains(role.Name)).Select(role => role.Id)];
+        _editable = [.. _roles!.Where(role => role.Assignable || member.Roles.Contains(role.Name))];
+        _chosen = [.. _editable.Where(role => member.Roles.Contains(role.Name)).Select(role => role.Id)];
     }
 
     private void Toggle(Guid roleId)
@@ -202,16 +224,19 @@
         }
     }
 
+    // The member actions keep the page busy until the reloaded members are shown, and "Members" is disabled meanwhile: the organization
+    // shown never changes under an action.
     private async Task SaveRolesAsync()
     {
         _busy = true;
         var result = await Client.SetMemberRolesAsync(_shown!.OrganizationId, _editing!.UserId, new SetOrganizationMemberRolesRequest([.. _chosen]));
-        _busy = false;
         _error = result.ErrorCode;
         if (result.Succeeded)
         {
             await ShowMembersAsync(_shown);
         }
+
+        _busy = false;
     }
 
     private async Task AddAsync()
@@ -219,7 +244,6 @@
         _busy = true;
         var address = _newMember;
         var result = await Client.AddMemberAsync(_shown!.OrganizationId, new AddOrganizationMemberRequest(address, []));
-        _busy = false;
         _error = result.ErrorCode;
         if (result.Succeeded)
         {
@@ -228,14 +252,21 @@
             await ShowMembersAsync(_shown);
             _addedAddress = address;
         }
+
+        _busy = false;
     }
 
     private async Task RemoveAsync(OrganizationMemberSummary member)
     {
         _busy = true;
+        await RemoveAndRefreshAsync(member);
+        _busy = false;
+    }
+
+    private async Task RemoveAndRefreshAsync(OrganizationMemberSummary member)
+    {
         var organizationId = _shown!.OrganizationId;
         var result = await Client.RemoveMemberAsync(organizationId, member.UserId);
-        _busy = false;
         _error = result.ErrorCode;
         if (!result.Succeeded)
         {

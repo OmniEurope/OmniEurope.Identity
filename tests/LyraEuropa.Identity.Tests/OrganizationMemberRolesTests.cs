@@ -11,7 +11,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task An_owner_who_is_not_an_organization_creator_gets_the_same_refusal_for_every_address()
     {
         await using var host = await StartAsync(Roles());
-        var (admin, owner, _, team) = await AppointedTeamAsync(host);
+        var (admin, owner, _, team) = await host.SetUpAppointedTeamAsync();
         await host.SignInAsync("carol@example.test");
         var members = AdminActions.Members(team.Id);
 
@@ -62,7 +62,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task An_owner_who_is_not_a_creator_changes_the_roles_of_its_members_by_identifier()
     {
         await using var host = await StartAsync(Roles());
-        var (admin, owner, bob, team) = await AppointedTeamAsync(host);
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
         var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
         await GiveOwnerRolePermissionsAsync(host, admin, IdentityPermissions.ManageOrganization, TestAppEndpoints.ProjectRead);
 
@@ -83,7 +83,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task A_role_change_is_refused_across_organizations()
     {
         await using var host = await StartAsync(Roles());
-        var (admin, owner, bob, team) = await AppointedTeamAsync(host);
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
         var other = await ReadAsync<OrganizationSummary>(await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Other"), admin.AccessToken));
         var dave = await host.SignInAsync("dave@example.test");
         await host.AddMemberAsync(admin, other.Id, dave.Email);
@@ -107,7 +107,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task A_role_change_by_a_plain_member_or_with_bad_roles_is_refused()
     {
         await using var host = await StartAsync(Roles());
-        var (admin, owner, bob, team) = await AppointedTeamAsync(host);
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
         var outsider = await host.SignInAsync("outsider@example.test");
         var beyond = await host.CreateRoleAsync(admin, "Beyond", TestAppEndpoints.ReportRead);
         var route = RolesOf(team.Id, owner.UserId);
@@ -133,38 +133,170 @@ public sealed class OrganizationMemberRolesTests
         Assert.Equal(["Owner"], await RolesOfMemberAsync(host, owner, team.Id, owner.UserId));
     }
 
-    [Fact]
-    public async Task The_assignable_roles_are_those_the_caller_may_hand_out_there()
+    [Theory]
+    [InlineData(IdentityAuthorizationMode.None)]
+    [InlineData(IdentityAuthorizationMode.Roles)]
+    [InlineData(IdentityAuthorizationMode.ResourcePermissions)]
+    public async Task A_change_that_takes_away_a_role_the_caller_may_not_assign_is_refused_and_changes_nothing(IdentityAuthorizationMode mode)
     {
-        await using var host = await StartAsync(Roles());
-        var (admin, owner, bob, team) = await AppointedTeamAsync(host);
+        await using var host = await StartAsync(Organizations(mode));
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
         var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
-        await host.CreateRoleAsync(admin, "Reporter", TestAppEndpoints.ReportRead);
-        var route = IdentityRoutes.OrganizationRoles.Replace("{organizationId}", team.Id.ToString(), StringComparison.Ordinal);
-        var asMember = await host.GetAsync(route, bob.AccessToken);
-        await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([manager.Id]), owner.AccessToken);
+        await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
 
-        var forAdmin = await ReadAsync<List<RoleSummary>>(await host.GetAsync(route, admin.AccessToken));
-        var forOwner = await ReadAsync<List<RoleSummary>>(await host.GetAsync(route, owner.AccessToken));
-        var forManager = await ReadAsync<List<RoleSummary>>(await host.GetAsync(route, bob.AccessToken));
+        // Emptying the roles, and swapping the held role for one the owner may hand out, both take "Reader" away.
+        foreach (var roleIds in new Guid[][] { [], [manager.Id] })
+        {
+            await AssertProblemAsync(
+                await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest(roleIds), owner.AccessToken),
+                HttpStatusCode.Forbidden,
+                IdentityErrorCodes.Forbidden);
+            await AssertProblemAsync(
+                await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(bob.Email, roleIds), owner.AccessToken),
+                HttpStatusCode.Forbidden,
+                IdentityErrorCodes.Forbidden);
+        }
 
-        await AssertProblemAsync(asMember, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        Assert.Equal(["Manager", "OrganizationCreator", "Owner", "Reporter"], forAdmin.Select(role => role.Name));
-        Assert.Equal(["Manager", "Owner"], forOwner.Select(role => role.Name));
-        Assert.Equal([IdentityPermissions.ManageOrganization], forOwner.Single(role => role.Name == "Owner").Permissions);
-        Assert.Equal(["Manager"], forManager.Select(role => role.Name));
+        Assert.Equal(["Reader"], await RolesOfMemberAsync(host, owner, team.Id, bob.UserId));
     }
 
-    // An organization an administrator created and handed to an owner who is no organization creator, with bob as a plain member: the
-    // case of every owner an administrator appoints, and of every organization created before creation was restricted.
-    private static async Task<(TestSession Admin, TestSession Owner, TestSession Bob, OrganizationSummary Team)> AppointedTeamAsync(IdentityTestHost host)
+    [Fact]
+    public async Task A_held_role_the_caller_may_not_assign_is_kept_as_it_is_when_the_request_keeps_it()
     {
-        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
-        var owner = await host.SignInAsync("owner@example.test");
-        var team = await ReadAsync<OrganizationSummary>(await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Team"), admin.AccessToken));
-        await host.AddMemberAsync(admin, team.Id, owner.Email, await host.OwnerRoleIdAsync());
-        await host.AddMemberAsync(admin, team.Id, bob.Email);
-        return (admin, owner, bob, team);
+        await using var host = await StartAsync(Roles());
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
+        await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
+        var assignment = await AssignmentIdAsync(host, team.Id, bob.UserId, reader.Id);
+
+        var givenById = await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([reader.Id, manager.Id]), owner.AccessToken);
+        var afterGiven = await RolesOfMemberAsync(host, owner, team.Id, bob.UserId);
+        var takenByAddress = await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(bob.Email, [reader.Id]), owner.AccessToken);
+        var afterTaken = await RolesOfMemberAsync(host, owner, team.Id, bob.UserId);
+
+        Assert.Equal(HttpStatusCode.NoContent, givenById.StatusCode);
+        Assert.Equal(["Manager", "Reader"], afterGiven);
+        Assert.Equal(HttpStatusCode.NoContent, takenByAddress.StatusCode);
+        Assert.Equal(["Reader"], afterTaken);
+        Assert.Equal(assignment, await AssignmentIdAsync(host, team.Id, bob.UserId, reader.Id));
+    }
+
+    [Fact]
+    public async Task A_role_the_caller_may_not_assign_gets_the_same_refusal_for_every_address_that_does_not_hold_it()
+    {
+        await using var host = await StartAsync(Roles());
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
+        await host.SignInAsync("carol@example.test");
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var members = AdminActions.Members(team.Id);
+
+        // A member without the role, an account outside the organization and an address no account uses.
+        string[] answers =
+        [
+            await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest(bob.Email, [reader.Id]), owner.AccessToken)),
+            await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest("carol@example.test", [reader.Id]), owner.AccessToken)),
+            await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest("nobody@example.test", [reader.Id]), owner.AccessToken)),
+        ];
+
+        Assert.StartsWith("403 ", Assert.Single(answers.Distinct(StringComparer.Ordinal)), StringComparison.Ordinal);
+        var listed = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
+        Assert.Equal(["admin@example.test", "bob@example.test", "owner@example.test"], listed.Select(member => member.Email));
+        Assert.Empty(await RolesOfMemberAsync(host, owner, team.Id, bob.UserId));
+    }
+
+    [Fact]
+    public async Task An_administrator_gives_and_takes_every_role()
+    {
+        await using var host = await StartAsync(Roles());
+        var (admin, _, bob, team) = await host.SetUpAppointedTeamAsync();
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var reporter = await host.CreateRoleAsync(admin, "Reporter", TestAppEndpoints.ReportRead);
+        var route = RolesOf(team.Id, bob.UserId);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Put, route, new SetOrganizationMemberRolesRequest([reader.Id]), admin.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Put, route, new SetOrganizationMemberRolesRequest([reporter.Id]), admin.AccessToken)).StatusCode);
+        Assert.Equal(["Reporter"], await RolesOfMemberAsync(host, admin, team.Id, bob.UserId));
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(bob.Email, []), admin.AccessToken)).StatusCode);
+        Assert.Empty(await RolesOfMemberAsync(host, admin, team.Id, bob.UserId));
+    }
+
+    [Fact]
+    public async Task The_last_owner_keeps_its_owner_role_whoever_changes_its_roles_by_identifier()
+    {
+        await using var host = await StartAsync(Roles());
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        var ownerRole = await host.OwnerRoleIdAsync();
+        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
+
+        // The administrator owns the organization it created: once it left, the appointed owner is the only one.
+        var left = await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(team.Id)}/{admin.UserId}", null, admin.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, left.StatusCode);
+
+        foreach (var actor in new[] { owner, admin })
+        {
+            foreach (var roleIds in new Guid[][] { [], [manager.Id] })
+            {
+                await AssertProblemAsync(
+                    await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, owner.UserId), new SetOrganizationMemberRolesRequest(roleIds), actor.AccessToken),
+                    HttpStatusCode.Conflict,
+                    IdentityErrorCodes.LastOwner);
+            }
+        }
+
+        Assert.Equal(["Owner"], await RolesOfMemberAsync(host, admin, team.Id, owner.UserId));
+
+        // With a second owner the first one may step down; the second is then the last.
+        Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([ownerRole]), owner.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, owner.UserId), new SetOrganizationMemberRolesRequest([]), owner.AccessToken)).StatusCode);
+        await AssertProblemAsync(
+            await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([]), bob.AccessToken),
+            HttpStatusCode.Conflict,
+            IdentityErrorCodes.LastOwner);
+        Assert.Equal(["Owner"], await RolesOfMemberAsync(host, admin, team.Id, bob.UserId));
+    }
+
+    [Fact]
+    public async Task The_listed_roles_are_those_the_caller_may_assign_and_by_name_only_the_others_the_members_hold_there()
+    {
+        await using var host = await StartAsync(Roles());
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
+        await host.CreateRoleAsync(admin, "Reporter", TestAppEndpoints.ReportRead);
+        var elsewhere = await host.CreateRoleAsync(admin, "Elsewhere", TestAppEndpoints.ReportRead);
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var other = await ReadAsync<OrganizationSummary>(await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Other"), admin.AccessToken));
+        await host.AddMemberAsync(admin, other.Id, bob.Email, elsewhere.Id);
+        await host.AssignAsync(admin, bob.UserId, elsewhere.Id);
+        await host.AssignAsync(admin, owner.UserId, reader.Id);
+        var route = IdentityRoutes.OrganizationRoles.Replace("{organizationId}", team.Id.ToString(), StringComparison.Ordinal);
+        var asMember = await host.GetAsync(route, bob.AccessToken);
+        var beforeReader = await ReadAsync<List<OrganizationRoleSummary>>(await host.GetAsync(route, owner.AccessToken));
+        await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([manager.Id, reader.Id]), admin.AccessToken);
+
+        var forAdmin = await ReadAsync<List<OrganizationRoleSummary>>(await host.GetAsync(route, admin.AccessToken));
+        var forOwner = await ReadAsync<List<OrganizationRoleSummary>>(await host.GetAsync(route, owner.AccessToken));
+        var forManager = await ReadAsync<List<OrganizationRoleSummary>>(await host.GetAsync(route, bob.AccessToken));
+
+        await AssertProblemAsync(asMember, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        // A role held in another organization or application-wide only is never listed to an owner.
+        Assert.Equal([("Manager", true), ("Owner", true)], beforeReader.Select(role => (role.Name, role.Assignable)));
+        Assert.Equal(["Elsewhere", "Manager", "OrganizationCreator", "Owner", "Reader", "Reporter"], forAdmin.Select(role => role.Name));
+        Assert.All(forAdmin, role => Assert.True(role.Assignable));
+        Assert.Equal([TestAppEndpoints.ProjectRead], forAdmin.Single(role => role.Name == "Reader").Permissions);
+        Assert.Equal([("Manager", true), ("Owner", true), ("Reader", false)], forOwner.Select(role => (role.Name, role.Assignable)));
+        Assert.Equal([IdentityPermissions.ManageOrganization], forOwner.Single(role => role.Name == "Owner").Permissions);
+        var held = forOwner.Single(role => role.Name == "Reader");
+        Assert.Equal(reader.Id, held.Id);
+        Assert.Null(held.Permissions);
+
+        // Bob holds "Reader" there, so he may assign it, but never "Owner", which he only sees because a member holds it.
+        Assert.Equal([("Manager", true), ("Owner", false), ("Reader", true)], forManager.Select(role => (role.Name, role.Assignable)));
+        Assert.Null(forManager.Single(role => role.Name == "Owner").Permissions);
     }
 
     private static async Task GiveOwnerRolePermissionsAsync(IdentityTestHost host, TestSession admin, params string[] permissions)
@@ -185,12 +317,19 @@ public sealed class OrganizationMemberRolesTests
     private static async Task<string> AnswerAsync(HttpResponseMessage response) =>
         $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}";
 
-    private static HostSettings Roles() => new()
+    private static Task<Guid> AssignmentIdAsync(IdentityTestHost host, Guid organizationId, Guid userId, Guid roleId) =>
+        host.WithDbAsync(db => db.Set<LyraUserRole>().AsNoTracking()
+            .Where(assignment => assignment.OrganizationId == organizationId && assignment.UserId == userId && assignment.RoleId == roleId)
+            .Select(assignment => assignment.Id).SingleAsync(TestContext.Current.CancellationToken));
+
+    private static HostSettings Roles() => Organizations(IdentityAuthorizationMode.Roles);
+
+    private static HostSettings Organizations(IdentityAuthorizationMode mode) => new()
     {
         Identity = options =>
         {
             options.Organizations.Enabled = true;
-            options.AuthorizationMode = IdentityAuthorizationMode.Roles;
+            options.AuthorizationMode = mode;
         },
     };
 }

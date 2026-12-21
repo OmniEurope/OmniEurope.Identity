@@ -11,6 +11,9 @@ project uses Semantic Versioning.
 - Adding a member by its address (`POST organizations/{organizationId}/members`) needs an administrator or an
   organization creator who manages the organization; other managers, owners of existing organizations included, get
   403 `forbidden` and change roles by member identifier instead.
+- A role change (`POST organizations/{organizationId}/members` on a member) that takes away a role the caller may not
+  assign is refused with 403 `forbidden` and changes nothing; it took the role away before. A held role kept in the
+  request is accepted as it is, whoever may assign it. Administrators are not restricted.
 
 ### Added
 
@@ -19,15 +22,25 @@ project uses Semantic Versioning.
 - `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
   `UserProfile.CanCreateOrganizations`.
 - `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
-  `GET organizations/{organizationId}/roles` (roles the caller may hand out there), with
-  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListAssignableRolesAsync`.
+  `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`: the roles the caller may assign there, and by
+  identifier and name only the other roles the members hold there), with
+  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListRolesAsync`.
 - The organizations page shows the creation form and the add-by-address form only to administrators and organization
-  creators, and lets every manager change a member's roles from its row.
+  creators, and lets every manager change a member's roles from its row; a held role the manager may not assign is
+  shown checked and read-only, and kept.
 
 ### Security
 
 - An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
   organization and reading the member listing: neither creating an organization nor adding by address is open to it.
+- With `Impersonation.AllowOrganizationManagers` on, an organization manager who may not create organizations can no
+  longer view the application as an organization creator, in every authorization mode, `None` included; a running
+  impersonation ends at the next renewal once the target becomes one.
+
+### Fixed
+
+- The organizations page clears the members, the role editor and the "View as" form as soon as another organization is
+  opened, and ignores the late answers of the previous one.
 
 ## [1.0.0]
 
