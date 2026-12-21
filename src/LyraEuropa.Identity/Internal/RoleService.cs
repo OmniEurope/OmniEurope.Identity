@@ -5,8 +5,12 @@ using LyraEuropa.Identity.Data;
 
 namespace LyraEuropa.Identity.Internal;
 
-/// <summary>Roles and role assignments. A role only carries declared permission keys.</summary>
-internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> options, TimeProvider time)
+/// <summary>
+/// Roles and role assignments. A role only carries declared permission keys. The changes of one role (a save, its deletion, an
+/// assignment) run one after the other, and a save is one transaction: nobody ever reads the role with a part of its permissions, which
+/// would let a manager assign it, or view as someone who holds it, for that moment.
+/// </summary>
+internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOptions<LyraIdentityOptions> options, TimeProvider time)
 {
     public const int MaximumRoleNameLength = 100;
 
@@ -27,12 +31,20 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
 
         var role = new LyraRole { Id = Guid.NewGuid(), Name = request!.Name.Trim(), CreatedAt = time.GetUtcNow().UtcDateTime };
         db.Roles.Add(role);
-        var permissions = SetPermissions(role.Id, request.Permissions);
+        var permissions = Requested(request);
+        AddPermissions(role.Id, permissions);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return ToSummary(role, permissions);
     }
 
-    public async Task<Outcome<RoleSummary>> UpdateAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken)
+    public Task<Outcome<RoleSummary>> UpdateAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken) =>
+        db.SerializedForRoleAsync(roleId, token => UpdateSerializedAsync(roleId, request, token), cancellationToken);
+
+    public Task<IdentityError?> DeleteAsync(Guid roleId, CancellationToken cancellationToken) =>
+        db.SerializedForRoleAsync(roleId, token => DeleteSerializedAsync(roleId, token), cancellationToken);
+
+    // Writes the difference only, in one save: a permission the role keeps is never removed, and a role saved unchanged writes nothing.
+    private async Task<Outcome<RoleSummary>> UpdateSerializedAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken)
     {
         var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
@@ -47,13 +59,15 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
         }
 
         role.Name = request!.Name.Trim();
-        await db.RolePermissions.Where(grant => grant.RoleId == roleId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        var permissions = SetPermissions(roleId, request.Permissions);
+        var permissions = Requested(request);
+        var held = await db.RolePermissions.Where(grant => grant.RoleId == roleId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        db.RolePermissions.RemoveRange(held.Where(grant => !permissions.Contains(grant.Permission, StringComparer.Ordinal)));
+        AddPermissions(roleId, permissions.Except(held.Select(grant => grant.Permission), StringComparer.Ordinal));
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return ToSummary(role, permissions);
     }
 
-    public async Task<IdentityError?> DeleteAsync(Guid roleId, CancellationToken cancellationToken)
+    private async Task<IdentityError?> DeleteSerializedAsync(Guid roleId, CancellationToken cancellationToken)
     {
         var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
@@ -73,15 +87,31 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
 
     public async Task<IdentityError?> AssignAsync(AssignRoleRequest? request, CancellationToken cancellationToken)
     {
+        if (request is null)
+        {
+            return IdentityErrors.Validation("The assignment is required.");
+        }
+
+        // In an organization, the membership is checked and the role given under the organization lock, like every member change: the role
+        // cannot outlive a removal running at the same moment. Everywhere, the role lock keeps one row per assignment.
+        Task<IdentityError?> UnderRoleLockAsync(CancellationToken token) =>
+            db.SerializedForRoleAsync(request.RoleId, inner => AssignSerializedAsync(request, inner), token);
+        return request.OrganizationId is { } organizationId
+            ? await db.SerializedForOrganizationAsync(organizationId, UnderRoleLockAsync, cancellationToken).ConfigureAwait(false)
+            : await UnderRoleLockAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IdentityError?> AssignSerializedAsync(AssignRoleRequest request, CancellationToken cancellationToken)
+    {
         var invalid = await ValidateAssignmentAsync(request, cancellationToken).ConfigureAwait(false);
         if (invalid is not null)
         {
             return invalid;
         }
 
-        if (!await AssignmentQuery(request!).AnyAsync(cancellationToken).ConfigureAwait(false))
+        if (!await AssignmentQuery(request).AnyAsync(cancellationToken).ConfigureAwait(false))
         {
-            db.UserRoles.Add(new LyraUserRole { Id = Guid.NewGuid(), UserId = request!.UserId, RoleId = request.RoleId, OrganizationId = request.OrganizationId });
+            db.UserRoles.Add(new LyraUserRole { Id = Guid.NewGuid(), UserId = request.UserId, RoleId = request.RoleId, OrganizationId = request.OrganizationId });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -113,22 +143,18 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
         return null;
     }
 
-    // An organization keeps at least one owner, whoever removes the role (administrators included).
+    // An organization keeps at least one owner, whoever removes the role (administrators included). Only a member is an owner: a row left
+    // by someone who is no longer one can always go, and never stands for the last owner.
     private async Task<bool> RemovesLastOwnerAsync(AssignRoleRequest request, CancellationToken cancellationToken)
     {
-        if (request.OrganizationId is not { } organizationId
-            || !await db.Roles.AnyAsync(role => role.Id == request.RoleId && role.IsOwnerRole, cancellationToken).ConfigureAwait(false)
-            || !await AssignmentQuery(request).AnyAsync(cancellationToken).ConfigureAwait(false))
+        if (request.OrganizationId is not { } organizationId)
         {
             return false;
         }
 
-        var otherOwner = await db.UserRoles.AsNoTracking()
-            .Where(assignment => assignment.OrganizationId == organizationId
-                && !(assignment.UserId == request.UserId && assignment.RoleId == request.RoleId)
-                && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole))
-            .AnyAsync(cancellationToken).ConfigureAwait(false);
-        return !otherOwner;
+        var owners = await rights.OwnerAssignments(organizationId).Select(assignment => new { assignment.UserId, assignment.RoleId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return owners.Count > 0 && owners.TrueForAll(owner => owner.UserId == request.UserId && owner.RoleId == request.RoleId);
     }
 
     private IQueryable<LyraUserRole> AssignmentQuery(AssignRoleRequest request) =>
@@ -152,13 +178,8 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
         return taken ? IdentityErrors.Validation("A role already uses this name.") : null;
     }
 
-    private async Task<IdentityError?> ValidateAssignmentAsync(AssignRoleRequest? request, CancellationToken cancellationToken)
+    private async Task<IdentityError?> ValidateAssignmentAsync(AssignRoleRequest request, CancellationToken cancellationToken)
     {
-        if (request is null)
-        {
-            return IdentityErrors.Validation("The assignment is required.");
-        }
-
         if (!await db.Users.AnyAsync(user => user.Id == request.UserId, cancellationToken).ConfigureAwait(false)
             || !await db.Roles.AnyAsync(role => role.Id == request.RoleId, cancellationToken).ConfigureAwait(false))
         {
@@ -180,12 +201,11 @@ internal sealed class RoleService(IdentityDb db, IOptions<LyraIdentityOptions> o
         return member ? null : IdentityErrors.Validation("The user is not a member of the organization.");
     }
 
-    private List<string> SetPermissions(Guid roleId, IReadOnlyList<string>? permissions)
-    {
-        var distinct = (permissions ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        db.RolePermissions.AddRange(distinct.Select(permission => new LyraRolePermission { RoleId = roleId, Permission = permission }));
-        return distinct;
-    }
+    private static List<string> Requested(SaveRoleRequest request) =>
+        [.. (request.Permissions ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    private void AddPermissions(Guid roleId, IEnumerable<string> permissions) =>
+        db.RolePermissions.AddRange(permissions.Select(permission => new LyraRolePermission { RoleId = roleId, Permission = permission }));
 
     private static RoleSummary ToSummary(LyraRole role, IEnumerable<string> permissions) =>
         new(role.Id, role.Name, [.. permissions.Order(StringComparer.Ordinal)]);

@@ -15,7 +15,7 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
     /// </summary>
     public async Task<bool> ManagesAsync(Guid userId, Guid organizationId, bool isOwner, CancellationToken cancellationToken) =>
         options.Value.AuthorizationMode == IdentityAuthorizationMode.None
-            ? isOwner && await authorization.IsMemberAsync(userId, organizationId, cancellationToken).ConfigureAwait(false)
+            ? isOwner
             : await authorization.HasPermissionAsync(userId, IdentityPermissions.ManageOrganization, organizationId, null, cancellationToken).ConfigureAwait(false);
 
     /// <summary><see cref="ManagesAsync(Guid, Guid, bool, CancellationToken)"/>, reading the owner role first.</summary>
@@ -61,17 +61,19 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
             return true;
         }
 
-        return await db.Users.AsNoTracking().AnyAsync(user => user.Id == userId && !user.IsDisabled, cancellationToken).ConfigureAwait(false)
-            && await db.UserRoles.AsNoTracking().AnyAsync(
-                assignment => assignment.UserId == userId && assignment.OrganizationId == null
-                    && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.CreateOrganization),
-                cancellationToken).ConfigureAwait(false);
+        return await db.Users.AsNoTracking().AnyAsync(
+            user => user.Id == userId && !user.IsDisabled
+                && db.UserRoles.Any(assignment => assignment.UserId == userId && assignment.OrganizationId == null
+                    && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.CreateOrganization)),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>
         OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId == userId, cancellationToken);
 
+    /// <summary>The owner roles held in the organization by its members; a row left by someone who is not a member counts for nothing.</summary>
     public IQueryable<LyraUserRole> OwnerAssignments(Guid organizationId) =>
         db.UserRoles.AsNoTracking().Where(assignment => assignment.OrganizationId == organizationId
+            && db.Members.Any(member => member.OrganizationId == organizationId && member.UserId == assignment.UserId)
             && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole));
 }

@@ -22,7 +22,8 @@ namespace LyraEuropa.Identity.Internal;
 /// is kept to the people the application trusts. It never changes a member: every manager changes the roles of members by identifier.
 /// No change may leave the organization without an owner, administrators included: the changes of the members of one organization run
 /// one after the other (see <see cref="IdentityDb.SerializedForOrganizationAsync"/>), so two owners removing or demoting each other at
-/// the same moment cannot both succeed.
+/// the same moment cannot both succeed, and hold the roles they decide on (see <see cref="IdentityDb.LockRolesAsync"/>), so a role saved
+/// at the same moment is read whole, before or after the change.
 /// </summary>
 internal sealed class OrganizationService(
     IdentityDb db,
@@ -109,12 +110,14 @@ internal sealed class OrganizationService(
     /// the member listing shows it already.
     /// </summary>
     public Task<IdentityError?> AddMemberAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken) =>
-        db.SerializedForOrganizationAsync(organizationId, token => AddMemberSerializedAsync(actorId, organizationId, request, token), cancellationToken);
+        ChangeMembersAsync(
+            actorId, organizationId, null, request?.RoleIds, token => AddMemberSerializedAsync(actorId, organizationId, request, token), cancellationToken);
 
     /// <summary>Replaces the roles of a member, named by its identifier; 404 when the user is not a member of that organization.</summary>
     public Task<IdentityError?> SetMemberRolesAsync(
         Guid actorId, Guid organizationId, Guid userId, SetOrganizationMemberRolesRequest? request, CancellationToken cancellationToken) =>
-        db.SerializedForOrganizationAsync(organizationId, token => SetMemberRolesSerializedAsync(actorId, organizationId, userId, request, token), cancellationToken);
+        ChangeMembersAsync(
+            actorId, organizationId, userId, request?.RoleIds, token => SetMemberRolesSerializedAsync(actorId, organizationId, userId, request, token), cancellationToken);
 
     /// <summary>
     /// The roles a manager needs to change the roles of the members: those it may assign there, with their permissions, and those a member
@@ -146,9 +149,35 @@ internal sealed class OrganizationService(
 
     /// <summary>Removes the member, its roles and its resource grants in that organization.</summary>
     public Task<IdentityError?> RemoveMemberAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
-        db.SerializedForOrganizationAsync(organizationId, token => RemoveMemberSerializedAsync(actorId, organizationId, userId, token), cancellationToken);
+        ChangeMembersAsync(actorId, organizationId, userId, null, token => RemoveMemberSerializedAsync(actorId, organizationId, userId, token), cancellationToken);
 
-    // Runs under the organization lock: the rights of the caller and the owners left are read after any concurrent change committed.
+    // A caller who may not manage the organization is refused before anything is locked. Then the work runs under the organization lock and
+    // the locks of every role it decides on: those asked for (never more than the work accepts), those the caller's rights come from and
+    // those the member holds. The work reads the caller's rights again.
+    private async Task<IdentityError?> ChangeMembersAsync(
+        Guid actorId, Guid organizationId, Guid? userId, IReadOnlyList<Guid>? requested, Func<CancellationToken, Task<IdentityError?>> work, CancellationToken cancellationToken)
+    {
+        var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
+        if (manager.Error is not null)
+        {
+            return manager.Error;
+        }
+
+        return await db.SerializedForOrganizationAsync(
+            organizationId,
+            async token =>
+            {
+                var held = await db.UserRoles.AsNoTracking()
+                    .Where(role => (role.UserId == actorId && (role.OrganizationId == organizationId || role.OrganizationId == null))
+                        || (role.UserId == userId && role.OrganizationId == organizationId))
+                    .Select(role => role.RoleId).ToListAsync(token).ConfigureAwait(false);
+                await db.LockRolesAsync([.. held, .. (requested ?? []).Distinct().Take(MaximumRolesPerMember)], token).ConfigureAwait(false);
+                return await work(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    // Runs under the locks of ChangeMembersAsync: the rights of the caller and the owners left are read after any concurrent change committed.
     private async Task<IdentityError?> AddMemberSerializedAsync(Guid actorId, Guid organizationId, AddOrganizationMemberRequest? request, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
@@ -198,15 +227,15 @@ internal sealed class OrganizationService(
             return null;
         }
 
-        // A role assigned while an earlier membership was being removed can outlive it: it never comes back with the new one.
-        await db.UserRoles.Where(role => role.UserId == user.Id && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        // A role or a grant an earlier version left behind when it removed the member never comes back with the new membership.
+        await DeleteRolesAndGrantsAsync(organizationId, user.Id, cancellationToken).ConfigureAwait(false);
         db.Members.Add(new LyraOrganizationMember { OrganizationId = organizationId, UserId = user.Id, JoinedAt = time.GetUtcNow().UtcDateTime });
         AddRoles(organizationId, user.Id, roles.Value.RoleIds);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return null;
     }
 
-    // Runs under the organization lock, like AddMemberSerializedAsync.
+    // Runs under the locks of ChangeMembersAsync, like AddMemberSerializedAsync.
     private async Task<IdentityError?> SetMemberRolesSerializedAsync(
         Guid actorId, Guid organizationId, Guid userId, SetOrganizationMemberRolesRequest? request, CancellationToken cancellationToken)
     {
@@ -281,7 +310,13 @@ internal sealed class OrganizationService(
     private void AddRoles(Guid organizationId, Guid userId, List<Guid> roleIds) =>
         db.UserRoles.AddRange(roleIds.Select(roleId => new LyraUserRole { Id = Guid.NewGuid(), UserId = userId, RoleId = roleId, OrganizationId = organizationId }));
 
-    // Runs under the organization lock, like SetMemberRolesAsync.
+    private async Task DeleteRolesAndGrantsAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    {
+        await db.UserRoles.Where(role => role.UserId == userId && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        await db.ResourceGrants.Where(grant => grant.UserId == userId && grant.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    // Runs under the locks of ChangeMembersAsync, like AddMemberSerializedAsync and SetMemberRolesSerializedAsync.
     private async Task<IdentityError?> RemoveMemberSerializedAsync(Guid actorId, Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
         var manager = await CheckManagerAsync(actorId, organizationId, cancellationToken).ConfigureAwait(false);
@@ -296,8 +331,7 @@ internal sealed class OrganizationService(
             return refused;
         }
 
-        await db.UserRoles.Where(role => role.UserId == userId && role.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        await db.ResourceGrants.Where(grant => grant.UserId == userId && grant.OrganizationId == organizationId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        await DeleteRolesAndGrantsAsync(organizationId, userId, cancellationToken).ConfigureAwait(false);
         var removed = await db.Members.Where(member => member.UserId == userId && member.OrganizationId == organizationId)
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         return removed == 0 ? IdentityErrors.NotFound("No such member.") : null;

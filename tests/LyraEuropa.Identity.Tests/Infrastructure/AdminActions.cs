@@ -47,4 +47,13 @@ public static class AdminActions
 
     public static string Members(Guid organizationId) =>
         IdentityRoutes.OrganizationMembers.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal);
+
+    public static string MemberRoles(Guid organizationId, Guid userId) =>
+        IdentityRoutes.OrganizationMemberRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal)
+            .Replace("{userId}", userId.ToString(), StringComparison.Ordinal);
+
+    /// <summary>The roles of the rows a user holds in one organization, or application-wide, one per row.</summary>
+    public static Task<List<Guid>> RoleIdsAsync(this IdentityTestHost host, Guid userId, Guid? organizationId) =>
+        host.WithDbAsync(db => db.Set<LyraUserRole>().Where(row => row.UserId == userId && row.OrganizationId == organizationId)
+            .Select(row => row.RoleId).ToListAsync(TestContext.Current.CancellationToken));
 }

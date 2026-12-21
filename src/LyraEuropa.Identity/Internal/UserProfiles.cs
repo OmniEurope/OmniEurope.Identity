@@ -55,5 +55,5 @@ internal sealed class UserProfiles(IdentityDb db, IIdentityAuthorization authori
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     private static string[] NamesIn(List<HeldRole> roles, Guid organizationId, Guid userId) =>
-        [.. roles.Where(role => role.OrganizationId == organizationId && role.UserId == userId).Select(role => role.Name).Order(StringComparer.Ordinal)];
+        [.. roles.Where(role => role.OrganizationId == organizationId && role.UserId == userId).Select(role => role.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 }

@@ -31,8 +31,12 @@ internal sealed class ImpersonationPolicy(
 
     /// <summary>
     /// Decides a start or a renewal on the account with <paramref name="targetId"/>, read here: the answer is that account, or the refusal.
+    /// Everything is read on one state of the database, so a right moved from one place to another meanwhile is always seen in one of them.
     /// </summary>
-    public async Task<Outcome<LyraUser>> CheckAsync(Guid actorId, Guid targetId, Guid? organizationId, CancellationToken cancellationToken) =>
+    public Task<Outcome<LyraUser>> CheckAsync(Guid actorId, Guid targetId, Guid? organizationId, CancellationToken cancellationToken) =>
+        db.OnOneStateAsync(token => DecideAsync(actorId, targetId, organizationId, token), cancellationToken);
+
+    private async Task<Outcome<LyraUser>> DecideAsync(Guid actorId, Guid targetId, Guid? organizationId, CancellationToken cancellationToken) =>
         await authorization.IsAdministratorAsync(actorId, cancellationToken).ConfigureAwait(false)
             ? await CheckForAdministratorAsync(actorId, targetId, organizationId, cancellationToken).ConfigureAwait(false)
             : await CheckForManagerAsync(actorId, targetId, organizationId, cancellationToken).ConfigureAwait(false);

@@ -138,6 +138,36 @@ public sealed class OwnerRoleStartupTests
         await app.DisposeAsync();
     }
 
+    // The other instance promotes the bootstrap address, and an administrator takes the flag back, between the two steps of this startup.
+    [Fact]
+    public async Task An_administrator_flag_removed_while_another_instance_starts_stays_removed()
+    {
+        var hook = new CommandHook();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = await BuildAsync(connection, new HostSettings
+        {
+            Services = hook.Register,
+            Identity = options =>
+            {
+                options.RegistrationOpen = false;
+                options.BootstrapAdministrators.Add(BossEmail);
+            },
+        });
+        await WithDbAsync(app, AddConfirmedBossAsync);
+        hook.Arm(
+            CommandHook.Updates("users", "BootstrapAppliedAt", "IsAdministrator"),
+            () => WithDbAsync(app, db => db.Set<LyraUser>().ExecuteUpdateAsync(
+                setters => setters.SetProperty(user => user.BootstrapAppliedAt, (DateTime?)Earlier), TestContext.Current.CancellationToken)));
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, hook.Fired);
+        var boss = await WithDbAsync(app, db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+        Assert.Equal((false, (DateTime?)Earlier), (boss.IsAdministrator, boss.BootstrapAppliedAt));
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
     // Builds a host with organizations on over a created, empty schema, without starting it.
     private static async Task<WebApplication> BuildAsync(SqliteConnection connection, HostSettings settings)
     {

@@ -13,7 +13,6 @@ internal sealed class AccountService(
     SessionService sessions,
     EmailFlowService emails,
     UserTokenService tokens,
-    BootstrapAdministrators bootstrap,
     UserProfiles profiles,
     IdentityFeatureState features,
     IOptions<LyraIdentityOptions> options,
@@ -51,7 +50,6 @@ internal sealed class AccountService(
             PasswordHash = passwordHash,
             CreatedAt = time.GetUtcNow().UtcDateTime,
         };
-        bootstrap.Apply(created);
         var winner = await TryInsertAsync(created, cancellationToken).ConfigureAwait(false);
         if (winner is not null)
         {

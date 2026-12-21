@@ -29,8 +29,7 @@ internal sealed class IdentityStartupService(IServiceScopeFactory scopes) : IHos
                     .ConfigureAwait(false);
             }
 
-            await PromoteBootstrapAdministratorsAsync(db, services.GetRequiredService<BootstrapAdministrators>(), cancellationToken).ConfigureAwait(false);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await services.GetRequiredService<BootstrapAdministrators>().ApplyToAllAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -124,21 +123,5 @@ internal sealed class IdentityStartupService(IServiceScopeFactory scopes) : IHos
         }
 
         return false;
-    }
-
-    private static async Task PromoteBootstrapAdministratorsAsync(IdentityDb db, BootstrapAdministrators bootstrap, CancellationToken cancellationToken)
-    {
-        var emails = bootstrap.NormalizedEmails.ToList();
-        if (emails.Count == 0)
-        {
-            return;
-        }
-
-        var users = await db.Users.Where(user => emails.Contains(user.NormalizedEmail) && user.EmailConfirmed && user.BootstrapAppliedAt == null)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var user in users)
-        {
-            bootstrap.Apply(user);
-        }
     }
 }

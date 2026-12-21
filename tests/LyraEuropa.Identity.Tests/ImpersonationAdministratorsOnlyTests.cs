@@ -5,8 +5,8 @@ using static LyraEuropa.Identity.Tests.Infrastructure.ImpersonationActions;
 namespace LyraEuropa.Identity.Tests;
 
 /// <summary>
-/// Impersonation is reserved to administrators of the whole application by default: any user can create an organization and add an
-/// existing account to it by e-mail, so an organization manager views as someone only when the host opts in, and then only as a member of
+/// Impersonation is reserved to administrators of the whole application by default: an account joins an organization without
+/// being asked, so an organization manager views as someone only when the host opts in, and then only as a member of
 /// an organization it manages.
 /// </summary>
 public sealed class ImpersonationAdministratorsOnlyTests

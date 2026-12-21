@@ -77,7 +77,7 @@ public sealed class ImpersonationHardeningTests
         var disabled = await host.SignInAsync("disabled@example.test");
         await host.SetDisabledAsync(disabled.UserId);
 
-        // Any user may create an organization by default: mallory creates one and manages it, without any other member.
+        // Mallory is an organization creator: it creates an organization and manages it, without any other member.
         var mallory = await host.SignInAsync("mallory@example.test");
         var own = await host.CreateOrganizationAsync(mallory, "Own");
         Guid[] targets = [Guid.NewGuid(), admin.UserId, bob.UserId, owner.UserId, disabled.UserId];

@@ -119,7 +119,12 @@ with registration closed, an account the application creates itself must have `E
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
 for the identity tables (prefixed `identity_` by default) or calls `EnsureCreated`. The schema must exist before the
-host starts, because startup creates the organization owner role and applies the bootstrap administrators.
+host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 2.0.0
+needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
+
+Changes that depend on each other run in transactions that first lock a row (an organization, a role, a user, a session)
+under read committed, and the impersonation policy reads under repeatable read. This holds on every relational provider
+whose updates lock the rows they write, whatever its default isolation level.
 
 ### Sessions
 
@@ -225,14 +230,22 @@ administrators and organization creators: the other managers, including the owne
 2.0.0, only change the roles of the members they already see. See
 [docs/security/organization-members.md](docs/security/organization-members.md).
 
-The member changes of one organization run one after the other: each runs in a transaction that first writes the
-organization row, so two owners removing or demoting each other at the same moment cannot both succeed, and two
-simultaneous additions of the same address add it once (the other one is 409 `already_member`). Under an execution
-strategy that retries (for example `EnableRetryOnFailure`), a retry after a transient error runs the change again with
-the same context.
+The member changes of one organization, and the roles and resource grants an administrator gives there, run one after the
+other: each runs in a transaction that first writes the organization row, so two owners removing or demoting each other at
+the same moment cannot both succeed, a role or a grant given while the member is removed does not outlive the membership,
+and two simultaneous additions of the same address add it once (the other one is 409 `already_member`). A member change
+then locks the roles it decides on, and a role is saved in one transaction under the same lock: a manager never gets a role
+on the strength of permissions that a save is changing at that moment. Under an execution strategy that retries (for
+example `EnableRetryOnFailure`), a retry after a transient error runs the change again with the same context, from what the
+database holds.
+
+An assignment is written once for the same user, role and organization. The package guarantees it with the role lock, not
+with a unique index: an index would need a migration that fails on a database already holding duplicates, and most providers
+let it repeat the application-wide assignments, whose organization is null. An application that writes these rows itself
+checks for an existing one first.
 
 No change may leave an organization without an owner (409 `last_owner`), administrators included, whether it goes
-through the member routes or through `admin/role-assignments`.
+through the member routes or through `admin/role-assignments`. Only a member counts as an owner.
 
 ### Passwords
 

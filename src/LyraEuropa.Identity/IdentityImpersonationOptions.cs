@@ -15,8 +15,9 @@ public sealed class IdentityImpersonationOptions
     /// <summary>
     /// True when, with <see cref="Enabled"/> on, a member who manages an organization can also view the application as another member of
     /// that organization, within the limits of the organizations it manages and of the rights it holds. Default: false, so only
-    /// administrators of the whole application can: any user can create an organization and add an existing account to it by e-mail,
-    /// so turn this on only when organizations and their members are created or vetted by the application itself. Turning it off (and
+    /// administrators of the whole application can: an account joins an organization without being asked (an administrator or an
+    /// organization creator adds it by its address), so turn this on only when organizations and their members are created or vetted by
+    /// the application itself. Turning it off (and
     /// restarting the host) refuses at once the impersonation tokens of the impersonations an organization manager started, and the next
     /// renewal ends them.
     /// </summary>

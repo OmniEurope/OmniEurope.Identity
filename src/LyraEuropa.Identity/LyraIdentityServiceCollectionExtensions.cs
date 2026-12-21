@@ -57,7 +57,7 @@ public static class LyraIdentityServiceCollectionExtensions
         services.AddSingleton<IdentityEndpointState>();
         services.AddSingleton<IdentityRateLimiter>();
         services.AddSingleton<AccessTokenIssuer>();
-        services.AddSingleton<BootstrapAdministrators>();
+        services.AddScoped<BootstrapAdministrators>();
         services.AddSingleton<SessionCookie>();
         services.AddScoped<SessionService>();
         services.AddScoped<LockoutTracker>();
