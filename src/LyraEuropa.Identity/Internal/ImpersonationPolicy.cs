@@ -14,7 +14,8 @@ namespace LyraEuropa.Identity.Internal;
 /// then it names an organization it manages and the target must belong to it. The target must hold no more than the
 /// manager: every organization the target belongs to is one the manager manages and the target neither owns nor manages, and, in the modes
 /// that read them, every permission the target holds through its roles (per organization and application-wide) and every resource grant of
-/// the target is held by the manager too. Viewing as the target therefore never opens anything the manager could not reach itself.</item>
+/// the target is held by the manager too. In every mode, a target who may create organizations needs a manager who may too: that right is
+/// read from the roles whatever the mode. Viewing as the target therefore never opens anything the manager could not reach itself.</item>
 /// </list>
 /// An organization manager is answered in an order that never tells it anything about an account outside the organization it names: an
 /// organization it does not manage (or that does not exist) is one refusal whoever is named; inside an organization it manages, an unknown
@@ -104,6 +105,13 @@ internal sealed class ImpersonationPolicy(
 
     private async Task<bool> HoldsNoMoreThanAsync(Guid actorId, Guid targetId, CancellationToken cancellationToken)
     {
+        // Creating organizations sets users apart in every mode, None included, so it is compared before the mode decides.
+        if (await rights.CanCreateAsync(targetId, cancellationToken).ConfigureAwait(false)
+            && !await rights.CanCreateAsync(actorId, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
         var organizations = await db.Members.AsNoTracking().Where(member => member.UserId == targetId).Select(member => member.OrganizationId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var organizationId in organizations)
@@ -116,7 +124,8 @@ internal sealed class ImpersonationPolicy(
             }
         }
 
-        // Without authorization mode every member holds every permission: membership and ownership are all there is to compare.
+        // Without authorization mode every member holds every declared permission: membership, ownership and the creation of organizations,
+        // compared above, are all there is to compare.
         var mode = options.Value.AuthorizationMode;
         if (mode == IdentityAuthorizationMode.None)
         {

@@ -31,6 +31,10 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
     and only a target that is neither an owner nor a manager in any of its organizations, whose organizations are
     all managed by the actor, and whose permissions (roles, and in resource mode grants) are all held by the actor
     in the same scope;
+  - in every authorization mode, a manager who may not create organizations never views as a user who may (an
+    organization creator). In `None` mode the other permissions are not compared, since every user holds them all, but
+    this one is read from the roles in that mode too: it opens the host's routes behind the
+    `LyraIdentity.OrganizationCreator` policy, which the manager could otherwise reach through the target;
   - an administrator views any other non-administrator, inside the named organization when one is given.
 - A renewal that finds the policy no longer met (the target became an administrator, the actor lost the right, the host
   withdrew the opt-in for organization managers) ends the impersonation (`no_longer_allowed`) and gives the actor's own
@@ -48,13 +52,13 @@ actor stops the impersonation at the next renewal, at most one access token life
 Disabling the actor, or closing their session, ends it at the next request.
 
 Limit, target side: the target's rights are not frozen at the start. Every permission check reads the database on each
-request, so a role, a resource grant, an ownership or the administrator flag given to the target while the actor views
-as them is effective for the actor at once, until the next renewal runs the policy again and ends the impersonation
-(`no_longer_allowed`): at most one access token lifetime (`Jwt.AccessTokenLifetime`, 15 minutes by default). The
-`admin/*` routes stay refused during that window, since they refuse any impersonation token; the application's own
-routes that check a permission or the administrator flag answer as they answer the target. Disabling the target ends
-it at once. A host that needs a shorter window shortens the access token lifetime; whoever grants rights to a user
-being viewed as should know the window exists.
+request, so a role (the organization creator role included), a resource grant, an ownership or the administrator flag
+given to the target while the actor views as them is effective for the actor at once, until the next renewal runs the
+policy again and ends the impersonation (`no_longer_allowed`): at most one access token lifetime
+(`Jwt.AccessTokenLifetime`, 15 minutes by default). The `admin/*` routes stay refused during that window, since they
+refuse any impersonation token; the application's own routes that check a permission or the administrator flag answer
+as they answer the target. Disabling the target ends it at once. A host that needs a shorter window shortens the
+access token lifetime; whoever grants rights to a user being viewed as should know the window exists.
 
 ### Kill switch
 
@@ -79,10 +83,11 @@ An actor could use the start route to learn which accounts or organizations exis
   account outside the organization it names. First the organization: one it does not manage, or that does not exist,
   is 403 `forbidden` whoever is named. Then the target, looked up only as a member of that organization: an unknown id
   and an account that is not a member are the same 404 `not_found` ("No such member."). Only then the target itself:
-  a member the manager may not view as (an administrator, a disabled account, an owner or manager, a member holding
-  more than the manager) is one 403 `forbidden`, whatever the reason, because the member listing the manager reads
-  (names, addresses and organization roles) shows neither the administrator flag nor the disabled state; naming
-  themselves is 400 `validation_failed`. What the manager can tell apart is a member from a non-member of its own
+  a member the manager may not view as (an administrator, a disabled account, an owner or manager, an organization
+  creator when the manager is not one, a member holding more than the manager) is one 403 `forbidden`, whatever the
+  reason, because the member listing the manager reads (names, addresses and organization roles) shows neither the
+  administrator flag, nor the disabled state, nor the application-wide roles; naming themselves is 400
+  `validation_failed`. What the manager can tell apart is a member from a non-member of its own
   organization, which that listing already shows.
 - An administrator gets the precise answers (`not_found` for an unknown user, organization or non-member,
   `validation_failed` for themselves or a disabled account, `forbidden` for an administrator): the administration

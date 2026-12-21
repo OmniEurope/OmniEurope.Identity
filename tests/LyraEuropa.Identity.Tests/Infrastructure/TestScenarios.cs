@@ -28,6 +28,20 @@ public static class TestScenarios
         return (admin, owner, bob, organization);
     }
 
+    /// <summary>
+    /// An organization an administrator created and handed to an owner who is no organization creator, with bob as a plain member: the
+    /// case of every owner an administrator appoints, and of every organization created before creation was restricted.
+    /// </summary>
+    public static async Task<(TestSession Admin, TestSession Owner, TestSession Bob, OrganizationSummary Organization)> SetUpAppointedTeamAsync(this IdentityTestHost host)
+    {
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
+        var owner = await host.SignInAsync("owner@example.test");
+        var team = await ReadAsync<OrganizationSummary>(await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Team"), admin.AccessToken));
+        await host.AddMemberAsync(admin, team.Id, owner.Email, await host.OwnerRoleIdAsync());
+        await host.AddMemberAsync(admin, team.Id, bob.Email);
+        return (admin, owner, bob, team);
+    }
+
     /// <summary>Registers, confirms through the e-mailed link and signs in.</summary>
     public static async Task<TestSession> ConfirmedSignInAsync(this IdentityTestHost host, string email)
     {
