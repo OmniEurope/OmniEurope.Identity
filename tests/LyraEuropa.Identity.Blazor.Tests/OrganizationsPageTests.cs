@@ -148,6 +148,24 @@ public sealed class OrganizationsPageTests : BunitContext
     }
 
     [Fact]
+    public async Task Adding_the_address_of_a_member_says_so_and_leaves_the_members_unchanged()
+    {
+        _members.Add(Bob with { Roles = ["manager"] });
+        var server = Serve();
+        var page = await OpenMembersOfAcme();
+        var before = page.FindAll("li").Select(item => item.TextContent).ToList();
+
+        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
+        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+
+        AssertAlert(page, "This person is already a member of the organization. Use \"Change roles\" to change their roles.");
+        Assert.Empty(page.FindAll("[role=status]"));
+        Assert.Equal(before, page.FindAll("li").Select(item => item.TextContent));
+        Assert.Contains("(bob@example.test) manager", page.FindAll("li")[1].TextContent, StringComparison.Ordinal);
+        Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme)));
+    }
+
+    [Fact]
     public async Task Removing_a_member_calls_its_route_and_reloads_the_members()
     {
         _members.Add(Bob);
@@ -658,14 +676,13 @@ public sealed class OrganizationsPageTests : BunitContext
 
     private HttpResponseMessage Added(RecordedRequest request)
     {
-        var sent = AdminPageServer.Body<AddOrganizationMemberRequest>(request);
-        var index = _members.FindIndex(member => member.Email == sent.Email);
-        if (index < 0)
+        var email = AdminPageServer.Body<AddOrganizationMemberRequest>(request).Email;
+        if (_members.Exists(member => member.Email == email))
         {
-            index = _members.Count;
-            _members.Add(new OrganizationMemberSummary(Guid.NewGuid(), sent.Email, sent.Email.Split('@')[0], []));
+            return FakeIdentityServer.Problem(HttpStatusCode.Conflict, IdentityErrorCodes.AlreadyMember);
         }
 
-        return Replaced(index, sent.RoleIds);
+        _members.Add(new OrganizationMemberSummary(Guid.NewGuid(), email, email.Split('@')[0], []));
+        return AdminPageServer.NoContent();
     }
 }

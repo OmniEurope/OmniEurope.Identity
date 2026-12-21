@@ -100,7 +100,8 @@ public static class IdentityRoutes
 
     /// <summary>
     /// GET, members: <see cref="OrganizationMemberSummary"/> list; POST <see cref="AddOrganizationMemberRequest"/>, organization managers who
-    /// are also administrators or organization creators: adds an account by its address, or replaces the roles of the member using it.
+    /// are also administrators or organization creators: adds an account by its address; the address of a member is refused
+    /// (<see cref="IdentityErrorCodes.AlreadyMember"/>).
     /// </summary>
     public const string OrganizationMembers = "organizations/{organizationId}/members";
 

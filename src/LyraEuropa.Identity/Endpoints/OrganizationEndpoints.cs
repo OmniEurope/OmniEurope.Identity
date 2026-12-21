@@ -13,8 +13,8 @@ namespace LyraEuropa.Identity.Endpoints;
 /// Organizations of the signed-in user and their members; answers feature_disabled when organizations are off. Creating an organization and
 /// adding, removing or changing the roles of a member answer impersonation_restricted while viewing the application as another user: the
 /// actor would act on organizations with the target's rights and in the target's name. Adding a member by its address is kept to
-/// administrators and organization creators and answers 204 with no body whether or not an account uses the address; every manager
-/// changes a member's roles by its identifier.
+/// administrators and organization creators and answers 204 with no body whether or not an account uses the address, or already_member for
+/// a member; every manager changes a member's roles by its identifier.
 /// </summary>
 internal static class OrganizationEndpoints
 {

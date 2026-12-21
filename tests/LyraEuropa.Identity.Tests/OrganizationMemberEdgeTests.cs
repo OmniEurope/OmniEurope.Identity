@@ -48,6 +48,23 @@ public sealed class OrganizationMemberEdgeTests
     }
 
     [Fact]
+    public async Task A_role_left_over_from_an_earlier_membership_does_not_come_back_with_the_new_one()
+    {
+        await using var host = await StartAsync(RolesWithOrganizations());
+        var (owner, bob, organization) = await host.SetUpTeamWithoutAdministratorAsync();
+        var ownerRole = await host.OwnerRoleIdAsync();
+        await host.WithDbAsync(async db =>
+        {
+            db.Add(new LyraUserRole { Id = Guid.NewGuid(), UserId = bob.UserId, RoleId = ownerRole, OrganizationId = organization.Id });
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+
+        await host.AddMemberAsync(owner, organization.Id, bob.Email);
+
+        Assert.Empty((await MemberAsync(host, owner, organization.Id, bob.UserId)).Roles);
+    }
+
+    [Fact]
     public async Task Removing_someone_who_is_not_a_member_answers_not_found()
     {
         await using var host = await StartAsync(RolesWithOrganizations());
@@ -84,8 +101,8 @@ public sealed class OrganizationMemberEdgeTests
         var organization = await host.CreateOrganizationAsync(owner, "Team");
         var ownerRole = (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 
-        Assert.Equal(HttpStatusCode.NoContent, (await host.PostAsync(
-            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest(owner.Email, [ownerRole.Id]), owner.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync(
+            HttpMethod.Put, $"{AdminActions.Members(organization.Id)}/{owner.UserId}/roles", new SetOrganizationMemberRolesRequest([ownerRole.Id]), owner.AccessToken)).StatusCode);
 
         Assert.Equal(["Owner"], (await MemberAsync(host, owner, organization.Id, owner.UserId)).Roles);
         var membership = Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, owner.AccessToken)));

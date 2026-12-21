@@ -138,8 +138,8 @@ public sealed class OrganizationManagementTests
         var organization = await host.CreateOrganizationAsync(mallory, "Mine");
         var ownerRole = await OwnerRoleAsync(host, admin);
 
-        var escalation = await host.PostAsync(
-            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("mallory@example.test", [ownerRole.Id, everything.Id]), mallory.AccessToken);
+        var escalation = await host.SendAsync(
+            HttpMethod.Put, RolesOf(organization.Id, mallory.UserId), new SetOrganizationMemberRolesRequest([ownerRole.Id, everything.Id]), mallory.AccessToken);
         var projects = await host.GetAsync("/app/org-projects", mallory.AccessToken, organization.Id);
         var mine = Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, mallory.AccessToken)));
 
@@ -194,7 +194,7 @@ public sealed class OrganizationManagementTests
         var ownerRole = await OwnerRoleAsync(host, admin);
 
         var leaves = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, owner.AccessToken);
-        var demotes = await host.PostAsync(members, new AddOrganizationMemberRequest("owner@example.test", []), owner.AccessToken);
+        var demotes = await host.SendAsync(HttpMethod.Put, RolesOf(organization.Id, owner.UserId), new SetOrganizationMemberRolesRequest([]), owner.AccessToken);
         var adminRemoves = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, admin.AccessToken);
         var secondOwner = await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), owner.AccessToken);
         var leavesNow = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, owner.AccessToken);
@@ -285,9 +285,8 @@ public sealed class OrganizationManagementTests
     [InlineData("each leaves", IdentityErrorCodes.LastOwner)]
     [InlineData("remove each other", IdentityErrorCodes.Forbidden)]
     [InlineData("demote each other", IdentityErrorCodes.Forbidden)]
-    [InlineData("demote each other by identifier", IdentityErrorCodes.Forbidden)]
-    [InlineData("each steps down by identifier", IdentityErrorCodes.LastOwner)]
-    [InlineData("administrator demotes both by identifier", IdentityErrorCodes.LastOwner)]
+    [InlineData("each steps down", IdentityErrorCodes.LastOwner)]
+    [InlineData("administrator demotes both", IdentityErrorCodes.LastOwner)]
     [InlineData("administrator unassigns both", IdentityErrorCodes.LastOwner)]
     public async Task Two_owners_changed_at_the_same_moment_leave_exactly_one_owner(string race, string loserCode)
     {
@@ -335,12 +334,11 @@ public sealed class OrganizationManagementTests
         {
             "each leaves" => host.SendAsync(HttpMethod.Delete, $"{members}/{actor.UserId}", null, actor.AccessToken),
             "remove each other" => host.SendAsync(HttpMethod.Delete, $"{members}/{target.UserId}", null, actor.AccessToken),
-            "demote each other" => host.PostAsync(members, new AddOrganizationMemberRequest(target.Email, []), actor.AccessToken),
-            "demote each other by identifier" => host.SendAsync(
+            "demote each other" => host.SendAsync(
                 HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
-            "each steps down by identifier" => host.SendAsync(
+            "each steps down" => host.SendAsync(
                 HttpMethod.Put, $"{members}/{actor.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
-            "administrator demotes both by identifier" => host.SendAsync(
+            "administrator demotes both" => host.SendAsync(
                 HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), admin.AccessToken),
             _ => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(target.UserId, ownerRoleId, organizationId), admin.AccessToken),
         };

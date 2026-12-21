@@ -32,8 +32,9 @@ public sealed class IdentityOrganizationClient
         _transport.SendAsync<List<OrganizationMemberSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get, Members(organizationId), null, cancellationToken);
 
     /// <summary>
-    /// Adds the account that uses an address to an organization, or replaces the roles of a member; administrators and organization
-    /// creators only. The server answers the same whether or not an account uses the address: list the members to see who was added.
+    /// Adds the account that uses an address to an organization; administrators and organization creators only. The server answers the same
+    /// whether or not an account uses the address (list the members to see who was added), and refuses the address of a member
+    /// (<see cref="IdentityErrorCodes.AlreadyMember"/>): <see cref="SetMemberRolesAsync"/> changes its roles.
     /// </summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="request">Address of the user and roles given.</param>

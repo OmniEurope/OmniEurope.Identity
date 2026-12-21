@@ -48,6 +48,9 @@ public static class IdentityErrorCodes
     /// <summary>Too many requests from this address: wait before trying again.</summary>
     public const string TooManyRequests = "too_many_requests";
 
+    /// <summary>The address added to an organization belongs to someone who is a member of it already; nothing changed.</summary>
+    public const string AlreadyMember = "already_member";
+
     /// <summary>The change would leave the organization without any owner.</summary>
     public const string LastOwner = "last_owner";
 

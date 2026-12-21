@@ -22,14 +22,12 @@ A caller could add addresses one after the other and read the answers to learn w
   An address no account uses changes nothing; when e-mail confirmation is required, an account whose address is not
   confirmed is treated exactly like an address no account uses.
 - Every refusal that does not depend on the account comes before the account is looked up, so it is the same for
-  every address: an unknown organization or role (404 `not_found`), a caller who may not manage the organization (403
-  `forbidden`), a missing or malformed address or too many roles (400 `validation_failed`).
-- A role the caller may not assign is checked after the lookup, and refused (403 `forbidden`) in the same way for an
-  address no account uses, an account that is not a member and a member who does not hold that role.
-- The only answers that depend on the account concern one that is already a member: keeping a role it holds that the
-  caller may not assign (accepted), leaving such a role out or changing the roles of an owner without being one (403
-  `forbidden`), and leaving the organization without an owner (409 `last_owner`). The member listing the caller reads
-  already shows these members and their roles.
+  every address: an unknown organization or role (404 `not_found`), a caller who may not manage the organization or may
+  not assign the roles named (403 `forbidden`), a missing or malformed address or too many roles (400
+  `validation_failed`).
+- The only refusal that comes after the lookup concerns an account that is already a member (409 `already_member`). The
+  member listing the caller reads already shows this member. It is decided before the confirmation of the address is
+  read, so it does not tell whether a member's address is confirmed.
 
 ### Enumeration through the member listing (limit)
 
@@ -72,7 +70,9 @@ What a host can do on top of it:
 
 A manager could take away a role it cannot give back, by mistake (a form that does not show the role) or on purpose.
 
-- Changing roles, by identifier or by address, compares the roles held with the roles asked for: when a role taken
+- Adding by address never changes the roles of a member: its address is refused (409 `already_member`) and nothing is
+  written, administrators included. Of two simultaneous additions of one address, one adds and the other is refused.
+- Changing roles, by identifier only, compares the roles held with the roles asked for: when a role taken
   away or added is one the caller may not assign, the whole change is refused (403 `forbidden`) and nothing is written.
   A role that is held and kept is not a change. Administrators may assign every role; the last owner stays protected
   for everyone.

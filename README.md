@@ -198,25 +198,25 @@ removing one) needs an administrator, or in that organization:
 `GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
 a client can tell where to offer member management and "View as"; the server checks every request again.
 
-Adding a member by its address (`POST organizations/{organizationId}/members`, which also replaces the roles of the member
-using that address) needs, on top of managing the organization, an administrator or an organization creator; any other
-manager gets 403 `forbidden` for every address, before the address is read. Every manager changes the roles of a member
-by its identifier with `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`;
-an empty list takes every role away, a missing list is 400 `validation_failed`, a user who is not a member of that
-organization is 404 `not_found`, unknown or not). The list names every role the member keeps or gets, the held roles
-the caller may not assign included. `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`) gives what
-that takes: the roles the caller may assign there (`Assignable`, with their permissions), and the identifier and name of
-the other roles the members hold there, whose names the member listing shows already.
+Adding a member by its address (`POST organizations/{organizationId}/members`) needs, on top of managing the
+organization, an administrator or an organization creator; any other manager gets 403 `forbidden` for every address,
+before the address is read. It only adds: the address of someone who is a member already is 409 `already_member` and
+changes nothing, administrators included. Every manager changes the roles of a member by its identifier with
+`PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`; an empty list takes every
+role away, a missing list is 400 `validation_failed`, a user who is not a member of that organization is 404
+`not_found`, unknown or not). The list names every role the member keeps or gets, the held roles the caller may not
+assign included. `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`) gives what that takes: the
+roles the caller may assign there (`Assignable`, with their permissions), and the identifier and name of the other
+roles the members hold there, whose names the member listing shows already.
 
-For those allowed to add, `POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
-an address no account uses changes nothing, and so does, when e-mail confirmation is required, an account whose
-address is not confirmed (an address nobody proved cannot join an organization). The refusals that do not depend on
-the account come first and are the same for every address: 404 `not_found` for an unknown organization or role, 403
-`forbidden` for a caller who may not manage, 400 `validation_failed` for a missing or malformed address. A role the
-caller may not assign is 403 `forbidden` for every address too, except that of a member who holds it already. Only a
-member's own facts make the answer differ (403 for a role it holds that the request leaves out and the caller may not
-assign, or for an owner's roles; 409 `last_owner`), and the member listing shows them already. Without required
-confirmation any account can be added, so the address it was registered with proves nothing.
+For those allowed to add, `POST organizations/{organizationId}/members` answers 204 with no body whether or not an
+account uses the address: an address no account uses changes nothing, and so does, when e-mail confirmation is
+required, an account whose address is not confirmed (an address nobody proved cannot join an organization). The
+refusals that do not depend on the account come first and are the same for every address: 404 `not_found` for an
+unknown organization or role, 403 `forbidden` for a caller who may not manage or may not assign those roles, 400
+`validation_failed` for a missing or malformed address. Only the address of a member is answered differently (409
+`already_member`), and the member listing shows it already. Without required confirmation any account can be added, so
+the address it was registered with proves nothing.
 
 The account is added without being asked, and the member listing then shows its name and address to every member:
 whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
@@ -226,9 +226,10 @@ administrators and organization creators: the other managers, including the owne
 [docs/security/organization-members.md](docs/security/organization-members.md).
 
 The member changes of one organization run one after the other: each runs in a transaction that first writes the
-organization row, so two owners removing or demoting each other at the same moment cannot both succeed. Under an
-execution strategy that retries (for example `EnableRetryOnFailure`), a retry after a transient error runs the change
-again with the same context.
+organization row, so two owners removing or demoting each other at the same moment cannot both succeed, and two
+simultaneous additions of the same address add it once (the other one is 409 `already_member`). Under an execution
+strategy that retries (for example `EnableRetryOnFailure`), a retry after a transient error runs the change again with
+the same context.
 
 No change may leave an organization without an owner (409 `last_owner`), administrators included, whether it goes
 through the member routes or through `admin/role-assignments`.

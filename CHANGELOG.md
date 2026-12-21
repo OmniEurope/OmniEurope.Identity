@@ -11,9 +11,9 @@ project uses Semantic Versioning.
 - Adding a member by its address (`POST organizations/{organizationId}/members`) needs an administrator or an
   organization creator who manages the organization; other managers, owners of existing organizations included, get
   403 `forbidden` and change roles by member identifier instead.
-- A role change (`POST organizations/{organizationId}/members` on a member) that takes away a role the caller may not
-  assign is refused with 403 `forbidden` and changes nothing; it took the role away before. A held role kept in the
-  request is accepted as it is, whoever may assign it. Administrators are not restricted.
+- `POST organizations/{organizationId}/members` only adds. The address of someone who is a member already is refused
+  with 409 `already_member` (`IdentityErrorCodes.AlreadyMember`) and changes nothing, administrators included; it
+  replaced the member's roles before. Roles change through the new `PUT` route below.
 
 ### Added
 
@@ -24,7 +24,9 @@ project uses Semantic Versioning.
 - `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
   `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`: the roles the caller may assign there, and by
   identifier and name only the other roles the members hold there), with
-  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListRolesAsync`.
+  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListRolesAsync`. A change that takes away or adds a role the
+  caller may not assign is refused with 403 `forbidden` and changes nothing; a held role kept in the request is accepted
+  as it is. Administrators are not restricted.
 - The organizations page shows the creation form and the add-by-address form only to administrators and organization
   creators, and lets every manager change a member's roles from its row; a held role the manager may not assign is
   shown checked and read-only, and kept.
