@@ -3,6 +3,32 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the
 project uses Semantic Versioning.
 
+## [2.0.0]
+
+### Breaking
+
+- `Organizations.AnyUserCanCreate` is removed: only administrators and organization creators create organizations.
+- Adding a member by its address (`POST organizations/{organizationId}/members`) needs an administrator or an
+  organization creator who manages the organization; other managers, owners of existing organizations included, get
+  403 `forbidden` and change roles by member identifier instead.
+
+### Added
+
+- The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
+  with the built-in permission `identity.organization.create`; it counts only when given application-wide.
+- `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
+  `UserProfile.CanCreateOrganizations`.
+- `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
+  `GET organizations/{organizationId}/roles` (roles the caller may hand out there), with
+  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListAssignableRolesAsync`.
+- The organizations page shows the creation form and the add-by-address form only to administrators and organization
+  creators, and lets every manager change a member's roles from its row.
+
+### Security
+
+- An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
+  organization and reading the member listing: neither creating an organization nor adding by address is open to it.
+
 ## [1.0.0]
 
 Formerly OmniEurope.Identity. The packages are renamed LyraEuropa.Identity, LyraEuropa.Identity.Blazor and
@@ -31,12 +57,6 @@ LyraEuropa.Identity.Contracts, and their version restarts at 1.0.0.
 
 ### Security
 
-- Creating an organization is reserved to administrators and to organization creators: the startup creates the
-  organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default) carrying the new
-  built-in permission `identity.organization.create`, which counts only when given application-wide and in every
-  authorization mode. `Organizations.AnyUserCanCreate` is removed. The profile tells a client whether the user may
-  create (`UserProfile.CanCreateOrganizations`), the organizations page shows the creation form only then, and the
-  `LyraIdentity.OrganizationCreator` policy protects a host route the same way.
 - Organization management needs the owner role in that organization (or an administrator); members are assigned only
   roles whose permissions the caller holds in that organization.
 - Bootstrap administrators need a confirmed address.

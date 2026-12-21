@@ -169,6 +169,7 @@ public sealed class ImpersonationHardeningTests
             await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(carol.Email, []), token),
             await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(bob.Email, [ownerRole]), token),
             await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(team.Id)}/{bob.UserId}", accessToken: token),
+            await host.SendAsync(HttpMethod.Put, $"{AdminActions.Members(team.Id)}/{bob.UserId}/roles", new SetOrganizationMemberRolesRequest([ownerRole]), token),
         ];
 
         foreach (var response in restricted)

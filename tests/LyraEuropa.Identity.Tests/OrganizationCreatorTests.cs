@@ -188,9 +188,8 @@ public sealed class OrganizationCreatorTests
     }
 
     /// <summary>
-    /// D19-ID4, what is left after the change: whoever manages an organization still learns, by adding an address and reading the member
-    /// listing, whether that address has an account. The add route itself answers the same in both cases; an ordinary user has no way to
-    /// become such a manager on its own any more (no organization of its own, no creator role, no manage right handed out by itself).
+    /// An ordinary user can neither add an address to an organization nor create one where it could: the answers are the same whether or
+    /// not the address has an account. Managers who are not organization creators are covered by <see cref="OrganizationMemberRolesTests"/>.
     /// </summary>
     [Fact]
     public async Task An_ordinary_user_has_no_route_left_to_probe_addresses()

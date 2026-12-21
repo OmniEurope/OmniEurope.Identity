@@ -44,19 +44,24 @@ current routes.
 The timing of the add route is not made constant either: adding an existing account writes rows, an address no account
 uses does not. Since the listing answers the same question outright, the package does not pad the timing.
 
-What the package does about it: it keeps that question to people the application trusts. Creating an organization
-needs an administrator or the organization creator role, in every authorization mode, so an ordinary user cannot make
-itself a manager. An owner hands out only the roles whose permissions it holds in that organization, so it cannot hand
-out the organization creator role, and that role counts only when given application-wide.
+What the package does about it: it keeps that question to people the application trusts.
 
-What is left: a manager who is neither an administrator nor an organization creator (an owner or manager made by
-someone else, or the creator of an organization created before creation was restricted) can still probe addresses this
-way. Organizations created before the change keep their owners; a host that upgrades reviews them.
+- Creating an organization needs an administrator or the organization creator role, in every authorization mode, so an
+  ordinary user cannot make itself a manager.
+- Adding a member by its address needs, on top of managing the organization, an administrator or an organization
+  creator. Any other manager (an owner or manager someone else appointed, or the owner of an organization created before
+  2.0.0) gets the same 403 `forbidden` for every address, before the address is read; it changes the roles of the members
+  it already sees by their identifier (`PUT organizations/{organizationId}/members/{userId}/roles`), where a user who is
+  not a member of that organization, existing or not, is the same 404.
+- An owner hands out only the roles whose permissions it holds in that organization, so it cannot hand out the
+  organization creator role, and that role counts only when given application-wide.
+
+What is left: administrators and organization creators can still learn, for the organizations they manage, whether an
+address has an account. They are the people the application chose to trust with it.
 
 What a host can do on top of it:
 
-- Give the organization creator role only to people it would let list the accounts, and review the owners and managers
-  of existing organizations.
+- Give the organization creator role only to people it would let learn which addresses have an account.
 - Rate limit the member routes (or every signed-in route) and watch for a caller adding many addresses.
 - Keep display names free of data the account would not show to strangers, or tell users that the members of their
   organizations see their name and address.

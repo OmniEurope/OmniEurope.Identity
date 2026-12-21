@@ -22,9 +22,9 @@ An actor could try to gain rights they do not hold by viewing as a user who hold
   actor comes from the signed access token and the session row, never from the request body.
 - The policy runs on the server at every start and again at every token renewal:
   - nobody views as themselves, as a disabled account or as an administrator;
-  - by default only administrators view as someone: an organization manager adds an existing account to its
-    organization by e-mail without that account's consent, so letting managers view as their members would let them
-    view as any non-administrator they can name. An organization manager views as nobody unless the host turns
+  - by default only administrators view as someone: an account joins an organization without its consent (an
+    administrator or an organization creator adds it by e-mail), so letting managers view as their members would let
+    them view as accounts that never agreed to it. An organization manager views as nobody unless the host turns
     `Impersonation.AllowOrganizationManagers` on, which it should do only when organizations and their members are
     created or vetted by the application itself;
   - with that opt-in, an organization manager views only members of an organization they manage, only with organizations enabled,

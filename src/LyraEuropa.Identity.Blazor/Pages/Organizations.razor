@@ -56,6 +56,10 @@
                     <li>
                         @member.DisplayName (@member.Email) @string.Join(", ", member.Roles)
                         <button type="button" disabled="@_busy" @onclick="() => RemoveAsync(member)">Remove</button>
+                        @if (_assignable is not null)
+                        {
+                            <button type="button" disabled="@_busy" @onclick="() => EditRoles(member)">Change roles</button>
+                        }
                         @if (_impersonationEnabled && _shown.Manages && !_user.HasClaim(IdentityClaimTypes.UserId, member.UserId.ToString()))
                         {
                             <button type="button" disabled="@_busy" @onclick="() => _viewAs = member">View as</button>
@@ -68,11 +72,31 @@
                 <ViewAsForm @key="_viewAs.UserId" TargetId="_viewAs.UserId" TargetName="@_viewAs.DisplayName" TargetEmail="@_viewAs.Email"
                             OrganizationId="_shown.OrganizationId" OnCancel="() => _viewAs = null" />
             }
-            <form @onsubmit="AddAsync" @onsubmit:preventDefault>
-                <label for="oe-identity-member-email">Add a member by e-mail address</label>
-                <input id="oe-identity-member-email" type="email" required @bind="_newMember" />
-                <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Add</button>
-            </form>
+            @if (_editing is not null && _assignable is not null)
+            {
+                <form class="oe-identity-member-roles" @onsubmit="SaveRolesAsync" @onsubmit:preventDefault>
+                    <fieldset>
+                        <legend>Roles of @_editing.DisplayName</legend>
+                        @foreach (var role in _assignable)
+                        {
+                            <label>
+                                <input type="checkbox" checked="@_chosen.Contains(role.Id)" @onchange="() => Toggle(role.Id)" />
+                                @role.Name
+                            </label>
+                        }
+                    </fieldset>
+                    <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Save roles</button>
+                    <button type="button" disabled="@_busy" @onclick="() => _editing = null">Cancel</button>
+                </form>
+            }
+            @if (_canCreate && _shown.Manages)
+            {
+                <form @onsubmit="AddAsync" @onsubmit:preventDefault>
+                    <label for="oe-identity-member-email">Add a member by e-mail address</label>
+                    <input id="oe-identity-member-email" type="email" required @bind="_newMember" />
+                    <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Add</button>
+                </form>
+            }
             @if (_addedAddress is not null)
             {
                 <p role="status">If an account uses @_addedAddress, it is now a member of @_shown.Name.</p>
@@ -109,14 +133,17 @@
     private bool _busy;
     private bool _impersonationEnabled;
     private bool _canCreate;
+    private List<RoleSummary>? _assignable;
+    private OrganizationMemberSummary? _editing;
+    private HashSet<Guid> _chosen = [];
     private OrganizationMemberSummary? _viewAs;
     private ClaimsPrincipal _user = new();
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        // Only administrators and the users an administrator made organization creators create organizations; the form is shown to them
-        // alone, and the server still refuses every other creation.
+        // Only administrators and the users an administrator made organization creators create organizations and add members by their
+        // address; the forms are shown to them alone, and the server still refuses every other request.
         _canCreate = (await Api.GetMeAsync()).Value?.CanCreateOrganizations == true;
         await LoadAsync();
         // "View as" is offered on the other members of the organizations the user manages once the feature is on, to an administrator, or to
@@ -151,10 +178,39 @@
     {
         _shown = organization;
         _viewAs = null;
+        _editing = null;
         _addedAddress = null;
         var result = await Client.ListMembersAsync(organization.OrganizationId);
         _error = result.ErrorCode;
         _members = result.Value;
+        // A manager changes the roles of the members, among the roles it may hand out there.
+        _assignable = organization.Manages && result.Succeeded ? (await Client.ListAssignableRolesAsync(organization.OrganizationId)).Value : null;
+    }
+
+    private void EditRoles(OrganizationMemberSummary member)
+    {
+        _editing = member;
+        _chosen = [.. _assignable!.Where(role => member.Roles.Contains(role.Name)).Select(role => role.Id)];
+    }
+
+    private void Toggle(Guid roleId)
+    {
+        if (!_chosen.Remove(roleId))
+        {
+            _chosen.Add(roleId);
+        }
+    }
+
+    private async Task SaveRolesAsync()
+    {
+        _busy = true;
+        var result = await Client.SetMemberRolesAsync(_shown!.OrganizationId, _editing!.UserId, new SetOrganizationMemberRolesRequest([.. _chosen]));
+        _busy = false;
+        _error = result.ErrorCode;
+        if (result.Succeeded)
+        {
+            await ShowMembersAsync(_shown);
+        }
     }
 
     private async Task AddAsync()

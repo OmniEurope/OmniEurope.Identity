@@ -30,8 +30,8 @@ The packages target `net10.0` and `net11.0`.
 
 ## Status
 
-Version 1.0.0 is the first release. See
-[CHANGELOG.md](CHANGELOG.md).
+Version 2.0.0 reserves creating organizations and adding members by address to administrators and organization
+creators. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Security model
 
@@ -195,7 +195,15 @@ removing one) needs an administrator, or in that organization:
 `GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
 a client can tell where to offer member management and "View as"; the server checks every request again.
 
-`POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
+Adding a member by its address (`POST organizations/{organizationId}/members`, which also replaces the roles of the member
+using that address) needs, on top of managing the organization, an administrator or an organization creator; any other
+manager gets 403 `forbidden` for every address, before the address is read. Every manager changes the roles of a member
+by its identifier with `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`;
+an empty list takes every role away, a missing list is 400 `validation_failed`, a user who is not a member of that
+organization is 404 `not_found`, unknown or not), and `GET organizations/{organizationId}/roles` lists the roles the
+caller may hand out there, under the rules above.
+
+For those allowed to add, `POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
 an address no account uses changes nothing, and so does, when e-mail confirmation is required, an account whose
 address is not confirmed (an address nobody proved cannot join an organization). The refusals that do not depend on
 the account come first and are the same for every address: 404 `not_found` for an unknown organization or role, 403
@@ -205,10 +213,10 @@ member listing shows them already. Without required confirmation an owner adds a
 registered with proves nothing.
 
 The account is added without being asked, and the member listing then shows its name and address to every member:
-whoever manages an organization can therefore still learn whether an address has an account, and that account's display
-name, by adding it and reading the listing. This is why creating an organization, which makes its creator a manager at
-once, is kept to administrators and organization creators: an ordinary user manages an organization only when an
-administrator, an organization creator or an owner made it one. See
+whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
+adding it and reading the listing. This is why creating an organization and adding by address are both kept to
+administrators and organization creators: the other managers, including the owners of organizations created before
+2.0.0, only change the roles of the members they already see. See
 [docs/security/organization-members.md](docs/security/organization-members.md).
 
 The member changes of one organization run one after the other: each runs in a transaction that first writes the
@@ -253,8 +261,9 @@ Off by default. With `options.Impersonation.Enabled = true`, an administrator of
 application as another user: every route then answers exactly as it answers that user, until the actor stops, signs
 out, or the time runs out. Members who manage an organization can too only when the host also turns
 `options.Impersonation.AllowOrganizationManagers` on (off by default), and then only as members of an organization they
-manage. A manager adds an existing account to its organization by e-mail without that account's consent, so turn that
-option on only when organizations and their members are created or vetted by the application itself.
+manage. Members join an organization without being asked (an administrator or an organization creator adds them by
+e-mail), so turn that option on only when organizations and their members are created or vetted by the application
+itself.
 
 ```csharp
 options.Impersonation.Enabled = true;
