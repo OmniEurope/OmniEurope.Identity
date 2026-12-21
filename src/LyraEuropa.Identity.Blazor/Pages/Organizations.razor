@@ -72,12 +72,13 @@
                 <ViewAsForm @key="_viewAs.UserId" TargetId="_viewAs.UserId" TargetName="@_viewAs.DisplayName" TargetEmail="@_viewAs.Email"
                             OrganizationId="_shown.OrganizationId" OnCancel="() => _viewAs = null" />
             }
-            @if (_editing is not null && _assignable is not null)
+            @* "Change roles" is offered only once the assignable roles are known, and showing other members clears both. *@
+            @if (_editing is not null)
             {
                 <form class="oe-identity-member-roles" @onsubmit="SaveRolesAsync" @onsubmit:preventDefault>
                     <fieldset>
                         <legend>Roles of @_editing.DisplayName</legend>
-                        @foreach (var role in _assignable)
+                        @foreach (var role in _assignable!)
                         {
                             <label>
                                 <input type="checkbox" checked="@_chosen.Contains(role.Id)" @onchange="() => Toggle(role.Id)" />
