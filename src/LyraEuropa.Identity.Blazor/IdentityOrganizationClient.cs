@@ -32,14 +32,36 @@ public sealed class IdentityOrganizationClient
         _transport.SendAsync<List<OrganizationMemberSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get, Members(organizationId), null, cancellationToken);
 
     /// <summary>
-    /// Adds the account that uses an address to an organization, or replaces the roles of a member. The server answers the same whether
-    /// or not an account uses the address: list the members to see who was added.
+    /// Adds the account that uses an address to an organization; administrators and organization creators only. The server answers the same
+    /// whether or not an account uses the address (list the members to see who was added), and refuses the address of a member
+    /// (<see cref="IdentityErrorCodes.AlreadyMember"/>): <see cref="SetMemberRolesAsync"/> changes its roles.
     /// </summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="request">Address of the user and roles given.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     public Task<IdentityCallResult> AddMemberAsync(Guid organizationId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default) =>
         _transport.SendAsync(IdentityHttpClients.Authorized, HttpMethod.Post, Members(organizationId), request, cancellationToken);
+
+    /// <summary>
+    /// Replaces the roles a member holds in an organization; organization managers. The server refuses the whole change when it takes away or
+    /// adds a role the caller may not assign: keep the held roles <see cref="ListRolesAsync"/> gives as not assignable in the request.
+    /// </summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="request">Every role the member keeps or gets in the organization.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task<IdentityCallResult> SetMemberRolesAsync(
+        Guid organizationId, Guid userId, SetOrganizationMemberRolesRequest request, CancellationToken cancellationToken = default) =>
+        _transport.SendAsync(IdentityHttpClients.Authorized, HttpMethod.Put,
+            IdentityRoutes.OrganizationMemberRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal)
+                .Replace("{userId}", userId.ToString(), StringComparison.Ordinal), request, cancellationToken);
+
+    /// <summary>The roles the signed-in manager may assign in an organization, and the other roles its members hold there.</summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task<IdentityCallResult<List<OrganizationRoleSummary>>> ListRolesAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        _transport.SendAsync<List<OrganizationRoleSummary>>(IdentityHttpClients.Authorized, HttpMethod.Get,
+            IdentityRoutes.OrganizationRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal), null, cancellationToken);
 
     /// <summary>Removes a member from an organization.</summary>
     /// <param name="organizationId">The organization.</param>

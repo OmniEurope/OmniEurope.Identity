@@ -12,8 +12,9 @@ namespace LyraEuropa.Identity.Endpoints;
 /// <summary>
 /// Organizations of the signed-in user and their members; answers feature_disabled when organizations are off. Creating an organization and
 /// adding, removing or changing the roles of a member answer impersonation_restricted while viewing the application as another user: the
-/// actor would act on organizations with the target's rights and in the target's name. Adding a member answers 204 with no body whether
-/// or not an account uses the address, so that route tells nobody which addresses have an account.
+/// actor would act on organizations with the target's rights and in the target's name. Adding a member by its address is kept to
+/// administrators and organization creators and answers 204 with no body whether or not an account uses the address, or already_member for
+/// a member; every manager changes a member's roles by its identifier.
 /// </summary>
 internal static class OrganizationEndpoints
 {
@@ -35,6 +36,13 @@ internal static class OrganizationEndpoints
             Guid organizationId, ClaimsPrincipal user, AddOrganizationMemberRequest? request, OrganizationService service, CancellationToken cancellationToken) =>
             ProblemResults.From(await service.AddMemberAsync(CurrentUser.Id(user), organizationId, request, cancellationToken).ConfigureAwait(false), TypedResults.NoContent))
             .WithoutImpersonation();
+        organizations.MapPut(IdentityRoutes.OrganizationMemberRoles, async (
+            Guid organizationId, Guid userId, ClaimsPrincipal user, SetOrganizationMemberRolesRequest? request, OrganizationService service,
+            CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.SetMemberRolesAsync(CurrentUser.Id(user), organizationId, userId, request, cancellationToken).ConfigureAwait(false), TypedResults.NoContent))
+            .WithoutImpersonation();
+        organizations.MapGet(IdentityRoutes.OrganizationRoles, async (Guid organizationId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
+            ProblemResults.From(await service.ListRolesAsync(CurrentUser.Id(user), organizationId, cancellationToken).ConfigureAwait(false), TypedResults.Ok));
         organizations.MapDelete(IdentityRoutes.OrganizationMember, async (
             Guid organizationId, Guid userId, ClaimsPrincipal user, OrganizationService service, CancellationToken cancellationToken) =>
             ProblemResults.From(await service.RemoveMemberAsync(CurrentUser.Id(user), organizationId, userId, cancellationToken).ConfigureAwait(false), TypedResults.NoContent))

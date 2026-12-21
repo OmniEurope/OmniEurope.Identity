@@ -85,8 +85,7 @@ internal sealed class EmailFlowService(
         user.PasswordHash = hasher.HashPassword(request.NewPassword);
         user.EmailConfirmed = true; // The link reached the inbox: the address is proved.
         LockoutTracker.Reset(user);
-        bootstrap.Apply(user);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await bootstrap.ApplyAsync(user, cancellationToken).ConfigureAwait(false);
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
         // A sign-in that passed the old password must not finish with the second step after the password changed.
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
@@ -121,8 +120,7 @@ internal sealed class EmailFlowService(
         }
 
         user.EmailConfirmed = true;
-        bootstrap.Apply(user);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await bootstrap.ApplyAsync(user, cancellationToken).ConfigureAwait(false);
         return null;
     }
 

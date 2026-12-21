@@ -3,6 +3,79 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the
 project uses Semantic Versioning.
 
+## [2.0.0]
+
+### Upgrading from 1.0.0
+
+1. **Who loses the right to create.** Every user who is neither an administrator nor an organization creator can no
+   longer create an organization (403 `forbidden`), and the owners and managers of existing organizations can no longer
+   add members by address. They keep managing the roles and the removal of the members they have.
+2. **Give the right back where it is wanted.** The first start creates the `OrganizationCreator` role
+   (`Organizations.CreatorRoleName`). Give it application-wide: from the users administration page, or
+   `POST admin/role-assignments` with `organizationId` null. Given inside an organization, it counts for nothing.
+3. **Clients that changed roles by posting the address again** move from `POST organizations/{organizationId}/members`,
+   now 409 `already_member` for a member, to `PUT organizations/{organizationId}/members/{userId}/roles` with the
+   complete list of roles (`IdentityOrganizationClient.SetMemberRolesAsync`).
+4. **Remove `Organizations:AnyUserCanCreate` from the configuration.** Code that sets the option no longer compiles, but
+   a key left in a settings file or an environment variable is ignored without any message: creation stays restricted.
+5. **No migration.** The tables, columns and indexes are those of 1.0.0. Rows an earlier version wrote during a race need
+   no cleaning: a role assignment repeated for the same user, role and organization reads as one and is removed with its
+   copies, and an owner role left by someone who is no longer a member no longer counts as an owner. An organization that
+   lost its last member that way gets a new owner from an administrator.
+
+### Breaking
+
+- `Organizations.AnyUserCanCreate` is removed: only administrators and organization creators create organizations.
+- Adding a member by its address (`POST organizations/{organizationId}/members`) needs an administrator or an
+  organization creator who manages the organization; other managers, owners of existing organizations included, get
+  403 `forbidden` and change roles by member identifier instead.
+- `POST organizations/{organizationId}/members` only adds. The address of someone who is a member already is refused
+  with 409 `already_member` (`IdentityErrorCodes.AlreadyMember`) and changes nothing, administrators included; it
+  replaced the member's roles before. Roles change through the new `PUT` route below.
+
+### Added
+
+- The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
+  with the built-in permission `identity.organization.create`; it counts only when given application-wide.
+- `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
+  `UserProfile.CanCreateOrganizations`.
+- `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
+  `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`: the roles the caller may assign there, and by
+  identifier and name only the other roles the members hold there), with
+  `IdentityOrganizationClient.SetMemberRolesAsync` and `ListRolesAsync`. A change that takes away or adds a role the
+  caller may not assign is refused with 403 `forbidden` and changes nothing; a held role kept in the request is accepted
+  as it is. Administrators are not restricted.
+- The organizations page shows the creation form and the add-by-address form only to administrators and organization
+  creators, and lets every manager change a member's roles from its row; a held role the manager may not assign is
+  shown checked and read-only, and kept.
+
+### Security
+
+- An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
+  organization and reading the member listing: neither creating an organization nor adding by address is open to it.
+- With `Impersonation.AllowOrganizationManagers` on, an organization manager who may not create organizations can no
+  longer view the application as an organization creator, in every authorization mode, `None` included; a running
+  impersonation ends at the next renewal once the target becomes one.
+- Saving a role no longer removes its permissions before writing them again. In between, the role seemed to carry
+  nothing: an organization manager could assign it, itself included, and could view the application as someone who held
+  it. A save now writes only the difference, in one transaction, and a member change locks the roles it decides on, so it
+  sees a role saved at the same moment either before or after the save. Two saves of one role at the same moment no longer
+  add their permissions up.
+- Giving a role (`admin/role-assignments`) or a resource grant in an organization runs one after the other with its member
+  changes: neither outlives a removal running at the same moment, and only a member counts as an owner. An owner role left
+  behind let the last real owner leave.
+- The impersonation policy reads everything it compares on one state of the database: a permission moved from one
+  organization to another during the check is no longer missed.
+- The administrator flag of a bootstrap address is given by one conditional statement: a sign-in, a confirmation, a
+  password reset or a startup running while an administrator removes the flag no longer gives it back.
+
+### Fixed
+
+- The same role assignment or resource grant sent twice at the same moment is written once, application-wide ones included,
+  and a change retried by the execution strategy after a transient error no longer writes its rows twice.
+- The organizations page clears the members, the role editor and the "View as" form as soon as another organization is
+  opened, and ignores the late answers of the previous one.
+
 ## [1.0.0]
 
 Formerly OmniEurope.Identity. The packages are renamed LyraEuropa.Identity, LyraEuropa.Identity.Blazor and

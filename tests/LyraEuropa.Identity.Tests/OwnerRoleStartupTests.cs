@@ -6,7 +6,7 @@ namespace LyraEuropa.Identity.Tests;
 
 /// <summary>
 /// The organization owner role created at startup: refused when another role already holds its name, and kept when another instance
-/// starting at the same moment created it first.
+/// starting at the same moment created it first. The organization creator role created after it is kept the same way.
 /// </summary>
 public sealed class OwnerRoleStartupTests
 {
@@ -57,9 +57,11 @@ public sealed class OwnerRoleStartupTests
         Assert.Equal(1, hook.Fired);
         var owners = await WithDbAsync(app, db => db.Set<LyraRole>().Where(role => role.IsOwnerRole).Select(role => role.Id).ToListAsync(TestContext.Current.CancellationToken));
         Assert.Equal([first], owners);
-        var permissions = await WithDbAsync(app, db => db.Set<LyraRolePermission>().Select(grant => grant.Permission).ToListAsync(TestContext.Current.CancellationToken));
+        var permissions = await WithDbAsync(app, db => db.Set<LyraRolePermission>().Where(grant => grant.RoleId == first).Select(grant => grant.Permission)
+            .ToListAsync(TestContext.Current.CancellationToken));
         Assert.Equal([IdentityPermissions.ManageOrganization], permissions);
-        // The rest of the startup still ran: the bootstrap address was promoted.
+        // The rest of the startup still ran: the creator role was created and the bootstrap address was promoted.
+        Assert.True(await WithDbAsync(app, db => db.Set<LyraRole>().AnyAsync(role => role.Name == "OrganizationCreator", TestContext.Current.CancellationToken)));
         Assert.True(await WithDbAsync(app, db => db.Set<LyraUser>().Where(user => user.Email == BossEmail).Select(user => user.IsAdministrator).SingleAsync(TestContext.Current.CancellationToken)));
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
@@ -99,6 +101,73 @@ public sealed class OwnerRoleStartupTests
         await app.DisposeAsync();
     }
 
+    [Fact]
+    public async Task Two_instances_starting_together_keep_the_creator_role_the_first_one_saved()
+    {
+        var hook = new CommandHook();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = await BuildAsync(connection, new HostSettings { Services = hook.Register });
+        await WithDbAsync(app, db => AddRoleAsync(db, Guid.NewGuid(), isOwnerRole: true, IdentityPermissions.ManageOrganization));
+        var first = Guid.NewGuid();
+        // The owner role exists, so the next transaction is the creator role's: the other instance saves it first.
+        hook.ArmBeforeTransaction(() => WithDbAsync(app, db => AddRoleAsync(db, first, isOwnerRole: false, IdentityPermissions.CreateOrganization, "OrganizationCreator")));
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, hook.Fired);
+        var creators = await WithDbAsync(app, db => db.Set<LyraRole>().Where(role => role.Name == "OrganizationCreator").Select(role => role.Id)
+            .ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal([first], creators);
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_creator_role_the_database_refuses_for_another_reason_stops_the_startup_with_the_database_error()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = await BuildAsync(connection, new HostSettings());
+        await WithDbAsync(app, db => db.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER refuse_creator BEFORE INSERT ON identity_roles WHEN NEW.name = 'OrganizationCreator' BEGIN SELECT RAISE(ABORT, 'refused by the application'); END;",
+            TestContext.Current.CancellationToken));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+
+        var roles = await WithDbAsync(app, db => db.Set<LyraRole>().Select(role => role.Name).ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["Owner"], roles);
+        await app.DisposeAsync();
+    }
+
+    // The other instance promotes the bootstrap address, and an administrator takes the flag back, between the two steps of this startup.
+    [Fact]
+    public async Task An_administrator_flag_removed_while_another_instance_starts_stays_removed()
+    {
+        var hook = new CommandHook();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        var app = await BuildAsync(connection, new HostSettings
+        {
+            Services = hook.Register,
+            Identity = options =>
+            {
+                options.RegistrationOpen = false;
+                options.BootstrapAdministrators.Add(BossEmail);
+            },
+        });
+        await WithDbAsync(app, AddConfirmedBossAsync);
+        hook.Arm(
+            CommandHook.Updates("users", "BootstrapAppliedAt", "IsAdministrator"),
+            () => WithDbAsync(app, db => db.Set<LyraUser>().ExecuteUpdateAsync(
+                setters => setters.SetProperty(user => user.BootstrapAppliedAt, (DateTime?)Earlier), TestContext.Current.CancellationToken)));
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, hook.Fired);
+        var boss = await WithDbAsync(app, db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+        Assert.Equal((false, (DateTime?)Earlier), (boss.IsAdministrator, boss.BootstrapAppliedAt));
+        await app.StopAsync(TestContext.Current.CancellationToken);
+        await app.DisposeAsync();
+    }
+
     // Builds a host with organizations on over a created, empty schema, without starting it.
     private static async Task<WebApplication> BuildAsync(SqliteConnection connection, HostSettings settings)
     {
@@ -127,9 +196,9 @@ public sealed class OwnerRoleStartupTests
         return await action(scope.ServiceProvider.GetRequiredService<TestDbContext>());
     }
 
-    private static Task<int> AddRoleAsync(TestDbContext db, Guid id, bool isOwnerRole, string permission)
+    private static Task<int> AddRoleAsync(TestDbContext db, Guid id, bool isOwnerRole, string permission, string name = "Owner")
     {
-        db.Set<LyraRole>().Add(new LyraRole { Id = id, Name = "Owner", IsOwnerRole = isOwnerRole, CreatedAt = Earlier });
+        db.Set<LyraRole>().Add(new LyraRole { Id = id, Name = name, IsOwnerRole = isOwnerRole, CreatedAt = Earlier });
         db.Set<LyraRolePermission>().Add(new LyraRolePermission { RoleId = id, Permission = permission });
         return db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }

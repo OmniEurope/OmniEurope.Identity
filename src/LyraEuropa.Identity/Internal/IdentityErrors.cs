@@ -50,6 +50,9 @@ internal static class IdentityErrors
     public static IdentityError SlugContention { get; } =
         new(StatusCodes.Status429TooManyRequests, IdentityErrorCodes.TooManyRequests, "Organizations with this name are being created at the same moment: try again.");
 
+    public static IdentityError AlreadyMember { get; } =
+        new(StatusCodes.Status409Conflict, IdentityErrorCodes.AlreadyMember, "This person is already a member of the organization.");
+
     public static IdentityError LastOwner { get; } =
         new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastOwner, "The organization must keep at least one owner.");
 

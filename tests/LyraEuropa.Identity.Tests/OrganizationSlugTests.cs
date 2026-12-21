@@ -93,7 +93,8 @@ public sealed class OrganizationSlugTests
         var slugs = await host.WithDbAsync(db => db.Set<LyraOrganization>().OrderBy(row => row.Slug).Select(row => row.Slug).ToListAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["busy", "busy-2", "busy-3"], slugs);
         Assert.Empty(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, alice.AccessToken)));
-        Assert.False(await host.WithDbAsync(db => db.Set<LyraUserRole>().AnyAsync(assignment => assignment.UserId == alice.UserId, TestContext.Current.CancellationToken)));
+        Assert.False(await host.WithDbAsync(db => db.Set<LyraUserRole>()
+            .AnyAsync(assignment => assignment.UserId == alice.UserId && assignment.OrganizationId != null, TestContext.Current.CancellationToken)));
     }
 
     [Fact]
@@ -107,6 +108,7 @@ public sealed class OrganizationSlugTests
                 "CREATE TRIGGER refuse_organizations BEFORE INSERT ON identity_organizations BEGIN SELECT RAISE(ABORT, 'refused by the application'); END;"),
         });
         var owner = await host.SignInAsync("refused@example.test");
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
 
         var response = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Refused"), owner.AccessToken);
 
@@ -120,6 +122,12 @@ public sealed class OrganizationSlugTests
     private static Task<IdentityTestHost> StartWithHookAsync(CommandHook hook) =>
         StartAsync(new HostSettings { Identity = options => options.Organizations.Enabled = true, Services = hook.Register });
 
-    private static async Task<(TestSession Alice, TestSession Bob)> SignInAliceAndBobAsync(IdentityTestHost host) =>
-        (await host.SignInAsync("alice@example.test"), await host.SignInAsync("bob@example.test"));
+    // Both may create organizations, so the races below are between two creations the server accepts.
+    private static async Task<(TestSession Alice, TestSession Bob)> SignInAliceAndBobAsync(IdentityTestHost host)
+    {
+        var (alice, bob) = (await host.SignInAsync("alice@example.test"), await host.SignInAsync("bob@example.test"));
+        await host.MakeOrganizationCreatorAsync(alice.UserId);
+        await host.MakeOrganizationCreatorAsync(bob.UserId);
+        return (alice, bob);
+    }
 }

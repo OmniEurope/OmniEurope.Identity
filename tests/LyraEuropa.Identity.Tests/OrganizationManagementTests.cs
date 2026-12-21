@@ -95,32 +95,11 @@ public sealed class OrganizationManagementTests
     }
 
     [Fact]
-    public async Task Only_administrators_create_organizations_when_creation_is_restricted()
-    {
-        await using var host = await StartAsync(new HostSettings
-        {
-            Identity = options =>
-            {
-                options.Organizations.Enabled = true;
-                options.Organizations.AnyUserCanCreate = false;
-            },
-        });
-        var admin = await host.SignInAdministratorAsync();
-        var user = await host.SignInAsync("user@example.test");
-
-        var refused = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Mine"), user.AccessToken);
-        var accepted = await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Official"), admin.AccessToken);
-
-        await AssertProblemAsync(refused, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
-    }
-
-    [Fact]
     public async Task The_owner_role_cannot_be_deleted()
     {
         await using var host = await StartAsync(Roles());
         var admin = await host.SignInAdministratorAsync();
-        var owner = Assert.Single(await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken)));
+        var owner = (await ReadAsync<List<RoleSummary>>(await host.GetAsync(IdentityRoutes.Roles, admin.AccessToken))).Single(role => role.Name == "Owner");
 
         var response = await host.SendAsync(HttpMethod.Delete, IdentityRoutes.Role.Replace("{roleId}", owner.Id.ToString(), StringComparison.Ordinal), null, admin.AccessToken);
 
@@ -159,8 +138,8 @@ public sealed class OrganizationManagementTests
         var organization = await host.CreateOrganizationAsync(mallory, "Mine");
         var ownerRole = await OwnerRoleAsync(host, admin);
 
-        var escalation = await host.PostAsync(
-            AdminActions.Members(organization.Id), new AddOrganizationMemberRequest("mallory@example.test", [ownerRole.Id, everything.Id]), mallory.AccessToken);
+        var escalation = await host.SendAsync(
+            HttpMethod.Put, RolesOf(organization.Id, mallory.UserId), new SetOrganizationMemberRolesRequest([ownerRole.Id, everything.Id]), mallory.AccessToken);
         var projects = await host.GetAsync("/app/org-projects", mallory.AccessToken, organization.Id);
         var mine = Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, mallory.AccessToken)));
 
@@ -174,23 +153,34 @@ public sealed class OrganizationManagementTests
     {
         await using var host = await StartAsync(Roles());
         var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
-        await host.SignInAsync("carol@example.test");
+        var carol = await host.SignInAsync("carol@example.test");
         var members = AdminActions.Members(organization.Id);
         var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
         var ownerRole = await OwnerRoleAsync(host, admin);
         var madeManager = await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [manager.Id]), owner.AccessToken);
+        await host.AddMemberAsync(owner, organization.Id, carol.Email);
 
-        var addsCarol = await host.PostAsync(members, new AddOrganizationMemberRequest("carol@example.test", [manager.Id]), bob.AccessToken);
-        var makesOwner = await host.PostAsync(members, new AddOrganizationMemberRequest("carol@example.test", [ownerRole.Id]), bob.AccessToken);
-        var demotesOwner = await host.PostAsync(members, new AddOrganizationMemberRequest("owner@example.test", []), bob.AccessToken);
+        // Bob manages without being an organization creator: he changes roles by member, never adds by address.
+        var addsByAddress = await host.PostAsync(members, new AddOrganizationMemberRequest("carol@example.test", [manager.Id]), bob.AccessToken);
+        var promotesCarol = await host.SendAsync(HttpMethod.Put, RolesOf(organization.Id, carol.UserId), new SetOrganizationMemberRolesRequest([manager.Id]), bob.AccessToken);
+        var makesOwner = await host.SendAsync(HttpMethod.Put, RolesOf(organization.Id, carol.UserId), new SetOrganizationMemberRolesRequest([ownerRole.Id]), bob.AccessToken);
+        var demotesOwner = await host.SendAsync(HttpMethod.Put, RolesOf(organization.Id, owner.UserId), new SetOrganizationMemberRolesRequest([]), bob.AccessToken);
         var removesOwner = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, bob.AccessToken);
 
         Assert.Equal(HttpStatusCode.NoContent, madeManager.StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, addsCarol.StatusCode);
+        await AssertProblemAsync(addsByAddress, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        Assert.Equal(HttpStatusCode.NoContent, promotesCarol.StatusCode);
         await AssertProblemAsync(makesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(demotesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(removesOwner, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        var listed = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
+        Assert.Equal(["Manager"], listed.Single(member => member.UserId == carol.UserId).Roles);
+        Assert.Equal(["Owner"], listed.Single(member => member.UserId == owner.UserId).Roles);
     }
+
+    private static string RolesOf(Guid organizationId, Guid userId) =>
+        IdentityRoutes.OrganizationMemberRoles.Replace("{organizationId}", organizationId.ToString(), StringComparison.Ordinal)
+            .Replace("{userId}", userId.ToString(), StringComparison.Ordinal);
 
     [Fact]
     public async Task The_last_owner_can_be_neither_removed_nor_demoted_even_by_an_administrator()
@@ -204,7 +194,7 @@ public sealed class OrganizationManagementTests
         var ownerRole = await OwnerRoleAsync(host, admin);
 
         var leaves = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, owner.AccessToken);
-        var demotes = await host.PostAsync(members, new AddOrganizationMemberRequest("owner@example.test", []), owner.AccessToken);
+        var demotes = await host.SendAsync(HttpMethod.Put, RolesOf(organization.Id, owner.UserId), new SetOrganizationMemberRolesRequest([]), owner.AccessToken);
         var adminRemoves = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, admin.AccessToken);
         var secondOwner = await host.PostAsync(members, new AddOrganizationMemberRequest("bob@example.test", [ownerRole.Id]), owner.AccessToken);
         var leavesNow = await host.SendAsync(HttpMethod.Delete, $"{members}/{owner.UserId}", null, owner.AccessToken);
@@ -295,6 +285,8 @@ public sealed class OrganizationManagementTests
     [InlineData("each leaves", IdentityErrorCodes.LastOwner)]
     [InlineData("remove each other", IdentityErrorCodes.Forbidden)]
     [InlineData("demote each other", IdentityErrorCodes.Forbidden)]
+    [InlineData("each steps down", IdentityErrorCodes.LastOwner)]
+    [InlineData("administrator demotes both", IdentityErrorCodes.LastOwner)]
     [InlineData("administrator unassigns both", IdentityErrorCodes.LastOwner)]
     public async Task Two_owners_changed_at_the_same_moment_leave_exactly_one_owner(string race, string loserCode)
     {
@@ -342,7 +334,12 @@ public sealed class OrganizationManagementTests
         {
             "each leaves" => host.SendAsync(HttpMethod.Delete, $"{members}/{actor.UserId}", null, actor.AccessToken),
             "remove each other" => host.SendAsync(HttpMethod.Delete, $"{members}/{target.UserId}", null, actor.AccessToken),
-            "demote each other" => host.PostAsync(members, new AddOrganizationMemberRequest(target.Email, []), actor.AccessToken),
+            "demote each other" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
+            "each steps down" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{actor.UserId}/roles", new SetOrganizationMemberRolesRequest([]), actor.AccessToken),
+            "administrator demotes both" => host.SendAsync(
+                HttpMethod.Put, $"{members}/{target.UserId}/roles", new SetOrganizationMemberRolesRequest([]), admin.AccessToken),
             _ => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(target.UserId, ownerRoleId, organizationId), admin.AccessToken),
         };
     }

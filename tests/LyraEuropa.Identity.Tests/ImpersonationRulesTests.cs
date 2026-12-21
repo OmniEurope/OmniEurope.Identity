@@ -85,6 +85,42 @@ public sealed class ImpersonationRulesTests
         Assert.Equal(team.Id, (await host.SingleAuditRowAsync()).OrganizationId);
     }
 
+    [Theory]
+    [InlineData(IdentityAuthorizationMode.None)]
+    [InlineData(IdentityAuthorizationMode.Roles)]
+    [InlineData(IdentityAuthorizationMode.ResourcePermissions)]
+    public async Task Only_an_administrator_or_an_organization_creator_views_as_an_organization_creator(IdentityAuthorizationMode mode)
+    {
+        await using var host = await StartAsync(Settings(mode));
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        await host.MakeOrganizationCreatorAsync(bob.UserId);
+
+        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        Assert.Empty(await host.AuditRowsAsync());
+
+        await host.ImpersonateAsync(admin, bob.UserId, team.Id);
+        await host.MakeOrganizationCreatorAsync(owner.UserId);
+        await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+    }
+
+    [Theory]
+    [InlineData(IdentityAuthorizationMode.None)]
+    [InlineData(IdentityAuthorizationMode.Roles)]
+    [InlineData(IdentityAuthorizationMode.ResourcePermissions)]
+    public async Task A_renewal_ends_it_once_the_target_is_an_organization_creator_and_the_manager_is_not(IdentityAuthorizationMode mode)
+    {
+        await using var host = await StartAsync(Settings(mode));
+        var (_, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+
+        await host.MakeOrganizationCreatorAsync(bob.UserId);
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+        var own = await ReadAsync<AccessTokenResponse>(await host.RefreshAsync(owner.Cookie));
+
+        Assert.Equal(new WhoAmIAnswer(owner.UserId, null, null, false), await host.WhoAmIAsync(own.AccessToken));
+        Assert.Equal(ImpersonationEndReasons.NoLongerAllowed, (await host.SingleAuditRowAsync()).EndReason);
+    }
+
     [Fact]
     public async Task An_organization_manager_never_crosses_into_another_organization()
     {

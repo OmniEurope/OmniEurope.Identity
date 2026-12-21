@@ -98,11 +98,27 @@ public static class IdentityRoutes
     /// <summary>PUT <see cref="SaveRoleRequest"/>, administrators: changes a role; DELETE removes it.</summary>
     public const string Role = "admin/roles/{roleId}";
 
-    /// <summary>GET, members: <see cref="OrganizationMemberSummary"/> list; POST <see cref="AddOrganizationMemberRequest"/>, organization managers.</summary>
+    /// <summary>
+    /// GET, members: <see cref="OrganizationMemberSummary"/> list; POST <see cref="AddOrganizationMemberRequest"/>, organization managers who
+    /// are also administrators or organization creators: adds an account by its address; the address of a member is refused
+    /// (<see cref="IdentityErrorCodes.AlreadyMember"/>).
+    /// </summary>
     public const string OrganizationMembers = "organizations/{organizationId}/members";
 
     /// <summary>DELETE, organization managers: removes a member and the roles held in the organization.</summary>
     public const string OrganizationMember = "organizations/{organizationId}/members/{userId}";
+
+    /// <summary>
+    /// PUT <see cref="SetOrganizationMemberRolesRequest"/>, organization managers: replaces the roles of a member of that organization; refused
+    /// when it takes away or adds a role the caller may not assign.
+    /// </summary>
+    public const string OrganizationMemberRoles = "organizations/{organizationId}/members/{userId}/roles";
+
+    /// <summary>
+    /// GET, organization managers: the <see cref="OrganizationRoleSummary"/> list of the roles the caller may assign in that organization and
+    /// of the other roles its members hold there.
+    /// </summary>
+    public const string OrganizationRoles = "organizations/{organizationId}/roles";
 
     /// <summary>
     /// POST <see cref="StartImpersonationRequest"/>, administrators and organization managers: views the application as another user from

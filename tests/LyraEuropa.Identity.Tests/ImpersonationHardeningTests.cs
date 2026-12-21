@@ -77,7 +77,7 @@ public sealed class ImpersonationHardeningTests
         var disabled = await host.SignInAsync("disabled@example.test");
         await host.SetDisabledAsync(disabled.UserId);
 
-        // Any user may create an organization by default: mallory creates one and manages it, without any other member.
+        // Mallory is an organization creator: it creates an organization and manages it, without any other member.
         var mallory = await host.SignInAsync("mallory@example.test");
         var own = await host.CreateOrganizationAsync(mallory, "Own");
         Guid[] targets = [Guid.NewGuid(), admin.UserId, bob.UserId, owner.UserId, disabled.UserId];
@@ -169,6 +169,7 @@ public sealed class ImpersonationHardeningTests
             await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(carol.Email, []), token),
             await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(bob.Email, [ownerRole]), token),
             await host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(team.Id)}/{bob.UserId}", accessToken: token),
+            await host.SendAsync(HttpMethod.Put, $"{AdminActions.Members(team.Id)}/{bob.UserId}/roles", new SetOrganizationMemberRolesRequest([ownerRole]), token),
         ];
 
         foreach (var response in restricted)
@@ -181,6 +182,7 @@ public sealed class ImpersonationHardeningTests
         Assert.Empty(members.Single(member => member.UserId == bob.UserId).Roles);
         Assert.Equal("Team", Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, token))).Name);
         Assert.Equal(1, await host.WithDbAsync(db => db.Set<LyraOrganization>().CountAsync(TestContext.Current.CancellationToken)));
+        await host.MakeOrganizationCreatorAsync(carol.UserId);
         Assert.Equal(HttpStatusCode.Created, (await host.PostAsync(IdentityRoutes.Organizations, new CreateOrganizationRequest("Another"), carol.AccessToken)).StatusCode);
     }
 

@@ -36,23 +36,32 @@ internal sealed class ResourceGrantService(IdentityDb db, ICurrentOrganization o
             return invalid;
         }
 
-        if (!await db.Users.AnyAsync(user => user.Id == request!.UserId, cancellationToken).ConfigureAwait(false))
+        // In an organization, the membership is checked and the grant written under the organization lock, like every member change: the grant
+        // cannot outlive a removal running at the same moment. Either way the same grant sent twice at once is written once.
+        return organization.Id is { } organizationId
+            ? await db.SerializedForOrganizationAsync(organizationId, token => GrantSerializedAsync(request!, token), cancellationToken).ConfigureAwait(false)
+            : await db.SerializedForUserAsync(request!.UserId, token => GrantSerializedAsync(request, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IdentityError?> GrantSerializedAsync(ResourcePermissionGrant request, CancellationToken cancellationToken)
+    {
+        if (!await db.Users.AnyAsync(user => user.Id == request.UserId, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.NotFound("No such user.");
         }
 
         if (organization.Id is { } organizationId
-            && !await db.Members.AnyAsync(member => member.OrganizationId == organizationId && member.UserId == request!.UserId, cancellationToken).ConfigureAwait(false))
+            && !await db.Members.AnyAsync(member => member.OrganizationId == organizationId && member.UserId == request.UserId, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.Validation("The user is not a member of the organization.");
         }
 
-        if (!await Matching(request!).AnyAsync(cancellationToken).ConfigureAwait(false))
+        if (!await Matching(request).AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             db.ResourceGrants.Add(new LyraResourceGrant
             {
                 Id = Guid.NewGuid(),
-                UserId = request!.UserId,
+                UserId = request.UserId,
                 OrganizationId = organization.Id,
                 ResourceType = request.ResourceType,
                 ResourceId = request.ResourceId,

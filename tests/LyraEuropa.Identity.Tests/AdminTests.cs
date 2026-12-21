@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace LyraEuropa.Identity.Tests;
 
 public sealed class AdminTests
@@ -205,6 +207,33 @@ public sealed class AdminTests
 
         Assert.False(stored.IsAdministrator);
         Assert.False(me.IsAdministrator);
+    }
+
+    // While the first sign-in of the account is being completed, another one promotes it and an administrator takes the flag back.
+    [Fact]
+    public async Task An_administrator_flag_removed_during_a_sign_in_is_not_given_back_by_it()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(new HostSettings
+        {
+            Services = hook.Register,
+            Identity = o => o.RegistrationOpen = false,
+            Seed = db => SeedUserAsync(db, "boss@example.test", emailConfirmed: true),
+        });
+        host.App.Services.GetRequiredService<IOptions<LyraIdentityOptions>>().Value.BootstrapAdministrators.Add("boss@example.test");
+        hook.Arm(
+            command => command.CommandText.Contains("\"BootstrapAppliedAt\" = ", StringComparison.Ordinal),
+            () => host.WithDbAsync(db => db.Set<LyraUser>().ExecuteUpdateAsync(
+                setters => setters.SetProperty(user => user.BootstrapAppliedAt, (DateTime?)new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc)),
+                TestContext.Current.CancellationToken)));
+
+        var session = await host.SignInAsync("boss@example.test", register: false);
+        var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
+
+        // The hook fires on its own update as well: both match, only the first one runs the action.
+        Assert.Equal(1, hook.Fired);
+        Assert.False(me.IsAdministrator);
+        Assert.False(ImpersonationActions.Payload(session.AccessToken).TryGetProperty(IdentityClaimTypes.Administrator, out _));
     }
 
     [Fact]

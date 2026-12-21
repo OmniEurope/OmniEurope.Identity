@@ -30,8 +30,8 @@ The packages target `net10.0` and `net11.0`.
 
 ## Status
 
-Version 1.0.0 is the first release. See
-[CHANGELOG.md](CHANGELOG.md).
+Version 2.0.0 reserves creating organizations and adding members by address to administrators and organization
+creators. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Security model
 
@@ -119,7 +119,12 @@ with registration closed, an account the application creates itself must have `E
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
 for the identity tables (prefixed `identity_` by default) or calls `EnsureCreated`. The schema must exist before the
-host starts, because startup creates the organization owner role and applies the bootstrap administrators.
+host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 2.0.0
+needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
+
+Changes that depend on each other run in transactions that first lock a row (an organization, a role, a user, a session)
+under read committed, and the impersonation policy reads under repeatable read. This holds on every relational provider
+whose updates lock the rows they write, whatever its default isolation level.
 
 ### Sessions
 
@@ -171,40 +176,76 @@ organization, and is deleted when the user is removed from it.
 
 ### Organizations
 
+Only administrators and organization creators create organizations (`POST organizations`); any other user gets 403
+`forbidden`, in every authorization mode. With organizations on, the startup creates the organization creator role
+(`Organizations.CreatorRoleName`, `OrganizationCreator` by default) carrying the built-in permission
+`identity.organization.create`, when no role uses that name yet. An administrator gives it, or takes it back, like any
+other role, application-wide (`admin/role-assignments` with no organization, or the users administration page); a role
+given inside an organization does not count, and neither does `None` mode, where every user otherwise holds every
+permission. A role that already uses the name is left as it is, and the startup logs a warning when it does not carry
+the permission. The profile's `CanCreateOrganizations` tells a client whether to offer the creation, and the
+`LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) protects a host route the
+same way; check creation with that policy, never with `RequireIdentityPermission("identity.organization.create")`, which
+`None` mode grants to everyone.
+
 The creator of an organization holds the owner role there. Managing members (adding one, replacing its roles,
 removing one) needs an administrator, or in that organization:
 
 - in `None` mode, the owner role (every member holds every permission in that mode, so the permission alone would let
   any member manage); in the other modes, the `identity.organization.manage` permission through the roles held there;
-- assigning only roles whose permissions are all among the permissions of the roles the caller holds there. An owner
-  holds exactly the permissions of the owner role: an administrator adds to that role what owners may hand out;
+- giving and taking away only assignable roles: those whose permissions are all among the permissions of the roles the
+  caller holds there. An owner holds exactly the permissions of the owner role: an administrator adds to that role what
+  owners may hand out. A change that would take away or add any other role is refused whole (403 `forbidden`, nothing
+  changed), so a manager never makes a member lose a role it could not give back; a role the member holds and the
+  request keeps is left as it is. Removing a member takes all its roles away and does not follow this rule;
 - holding the owner role to assign the owner role, or to remove an owner or change its roles.
 
 `GET organizations` and the profile's organizations set `Manages` on each membership the user may manage that way, so
 a client can tell where to offer member management and "View as"; the server checks every request again.
 
-`POST organizations/{organizationId}/members` answers 204 with no body whether or not an account uses the address:
-an address no account uses changes nothing, and so does, when e-mail confirmation is required, an account whose
-address is not confirmed (an address nobody proved cannot join an organization). The refusals that do not depend on
-the account come first and are the same for every address: 404 `not_found` for an unknown organization or role, 403
-`forbidden` for a caller who may not manage or may not hand out those roles, 400 `validation_failed` for a missing or
-malformed address. Only a member's own facts refuse afterwards (403 for an owner's roles, 409 `last_owner`), and the
-member listing shows them already. Without required confirmation an owner adds any account, so the address it was
-registered with proves nothing.
+Adding a member by its address (`POST organizations/{organizationId}/members`) needs, on top of managing the
+organization, an administrator or an organization creator; any other manager gets 403 `forbidden` for every address,
+before the address is read. It only adds: the address of someone who is a member already is 409 `already_member` and
+changes nothing, administrators included. Every manager changes the roles of a member by its identifier with
+`PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`; an empty list takes every
+role away, a missing list is 400 `validation_failed`, a user who is not a member of that organization is 404
+`not_found`, unknown or not). The list names every role the member keeps or gets, the held roles the caller may not
+assign included. `GET organizations/{organizationId}/roles` (`OrganizationRoleSummary`) gives what that takes: the
+roles the caller may assign there (`Assignable`, with their permissions), and the identifier and name of the other
+roles the members hold there, whose names the member listing shows already.
+
+For those allowed to add, `POST organizations/{organizationId}/members` answers 204 with no body whether or not an
+account uses the address: an address no account uses changes nothing, and so does, when e-mail confirmation is
+required, an account whose address is not confirmed (an address nobody proved cannot join an organization). The
+refusals that do not depend on the account come first and are the same for every address: 404 `not_found` for an
+unknown organization or role, 403 `forbidden` for a caller who may not manage or may not assign those roles, 400
+`validation_failed` for a missing or malformed address. Only the address of a member is answered differently (409
+`already_member`), and the member listing shows it already. Without required confirmation any account can be added, so
+the address it was registered with proves nothing.
 
 The account is added without being asked, and the member listing then shows its name and address to every member:
-whoever may create an organization (any user by default, `Organizations.AnyUserCanCreate`) can therefore still learn
-whether an address has an account, and that account's display name, by adding it and reading the listing. The package
-has no invitation an account accepts first; a host for which that matters sets `AnyUserCanCreate` to false and creates
-the organizations itself. See [docs/security/organization-members.md](docs/security/organization-members.md).
+whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
+adding it and reading the listing. This is why creating an organization and adding by address are both kept to
+administrators and organization creators: the other managers, including the owners of organizations created before
+2.0.0, only change the roles of the members they already see. See
+[docs/security/organization-members.md](docs/security/organization-members.md).
 
-The member changes of one organization run one after the other: each runs in a transaction that first writes the
-organization row, so two owners removing or demoting each other at the same moment cannot both succeed. Under an
-execution strategy that retries (for example `EnableRetryOnFailure`), a retry after a transient error runs the change
-again with the same context.
+The member changes of one organization, and the roles and resource grants an administrator gives there, run one after the
+other: each runs in a transaction that first writes the organization row, so two owners removing or demoting each other at
+the same moment cannot both succeed, a role or a grant given while the member is removed does not outlive the membership,
+and two simultaneous additions of the same address add it once (the other one is 409 `already_member`). A member change
+then locks the roles it decides on, and a role is saved in one transaction under the same lock: a manager never gets a role
+on the strength of permissions that a save is changing at that moment. Under an execution strategy that retries (for
+example `EnableRetryOnFailure`), a retry after a transient error runs the change again with the same context, from what the
+database holds.
+
+An assignment is written once for the same user, role and organization. The package guarantees it with the role lock, not
+with a unique index: an index would need a migration that fails on a database already holding duplicates, and most providers
+let it repeat the application-wide assignments, whose organization is null. An application that writes these rows itself
+checks for an existing one first.
 
 No change may leave an organization without an owner (409 `last_owner`), administrators included, whether it goes
-through the member routes or through `admin/role-assignments`.
+through the member routes or through `admin/role-assignments`. Only a member counts as an owner.
 
 ### Passwords
 
@@ -240,8 +281,9 @@ Off by default. With `options.Impersonation.Enabled = true`, an administrator of
 application as another user: every route then answers exactly as it answers that user, until the actor stops, signs
 out, or the time runs out. Members who manage an organization can too only when the host also turns
 `options.Impersonation.AllowOrganizationManagers` on (off by default), and then only as members of an organization they
-manage. Any user can create an organization and add an existing account to it by e-mail, so turn that option on only
-when organizations and their members are created or vetted by the application itself.
+manage. Members join an organization without being asked (an administrator or an organization creator adds them by
+e-mail), so turn that option on only when organizations and their members are created or vetted by the application
+itself.
 
 ```csharp
 options.Impersonation.Enabled = true;
@@ -258,16 +300,17 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
 - **Who may view as whom.** Nobody views as themselves, as a disabled account, or as an administrator. An
   administrator views any other user; with an organization named, the user must be a member of it. With
   `AllowOrganizationManagers` on (organizations enabled), an organization manager names the organization, which they
-  must manage, and views only a member who is
-  neither an owner nor a manager in any of their organizations, whose organizations are all managed by the caller, and
-  whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in the same scope. The
-  check runs again at every token renewal; a renewal that fails it ends the impersonation and gives the actor's token
-  back.
+  must manage, and views only a member who is neither an owner nor a manager in any of their organizations, whose
+  organizations are all managed by the caller, who is not an organization creator unless the caller is one too (in every
+  authorization mode), and whose permissions (roles, and in `ResourcePermissions` mode grants) the caller also holds in
+  the same scope. The check runs again at every token renewal; a renewal that fails it ends the impersonation and gives
+  the actor's token back.
 - **Refusals.** An actor who is not an administrator gets 403 `forbidden` whatever the request names, before any
   lookup, unless `AllowOrganizationManagers` is on and the actor manages an organization. An organization manager learns nothing about accounts outside the
   organization they name: an organization they do not manage, or that does not exist, is 403 `forbidden` whoever is
   named; inside it, an unknown id and an account that is not a member are the same 404 `not_found` ("No such
-  member."); a member they may not view as (administrator, disabled, owner or manager, or holding more than them) is
+  member."); a member they may not view as (administrator, disabled, owner or manager, organization creator when they
+  are not one, or holding more than them) is
   403 `forbidden` whatever the reason; naming themselves is 400 `validation_failed`. An administrator, who can list
   every account, gets the precise answers: 404 `not_found` for an unknown user, organization or non-member, 400
   `validation_failed` for themselves or a disabled account, 403 `forbidden` for an administrator.
@@ -417,9 +460,9 @@ gate expects exactly one report per test project.
 
 ## Known limitations
 
-- Adding a member to an organization needs no consent from that user: an owner adds any existing account by its
-  address, and the answer tells whether the address has an account. Invitations accepted by the invited user are not
-  in 1.0.
+- Adding a member to an organization needs no consent from that user: an administrator or an organization creator adds
+  any existing account by its address, and the member listing then tells whether the address has an account.
+  Invitations accepted by the invited user do not exist.
 - E-mails are sent during the request through `IIdentityEmailSender`: a slow or failing mail service makes the reset
   and confirmation answers slower or failing for existing accounts only, and the registration answer different in time
   for a new and a known address. Queue the mail in the sender to avoid it.
@@ -432,8 +475,9 @@ gate expects exactly one report per test project.
   the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
   second use.
 - Turning one's own authenticator off keeps the other sessions open (changing the password closes them).
-- A member who manages an organization without being an owner can remove, or replace the roles of, a member who holds
-  more permissions than they do, owners excepted: only what is assigned is checked against the caller's permissions.
+- A member who manages an organization without being an owner can remove a member who holds more permissions than they
+  do, owners excepted. Changing roles does not allow it: a role the caller may not assign is neither added nor taken
+  away.
 - A recovery code accepted while a parallel failed attempt locks the account is spent even though that sign-in is then
   refused.
 - The serialization of member changes is proven on SQLite only; on other providers it relies on the row lock taken by

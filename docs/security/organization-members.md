@@ -6,8 +6,9 @@ package does about it, and what it leaves to the host. The behavior itself is de
 
 ## Assets and actors
 
-- **Caller**: a signed-in user who manages an organization. By default any user may create an organization
-  (`Organizations.AnyUserCanCreate`) and manages it at once.
+- **Caller**: a signed-in user who manages an organization. Only administrators and organization creators (the users an
+  administrator gave the organization creator role, application-wide) create organizations; the creator manages it at
+  once. Anyone else manages an organization only when one of its managers, or an administrator, made it a manager.
 - **Account**: any account of the application, known to the caller only by an address it guesses or already has.
 - **What is protected**: whether an address has an account, and the display name of that account.
 
@@ -21,12 +22,12 @@ A caller could add addresses one after the other and read the answers to learn w
   An address no account uses changes nothing; when e-mail confirmation is required, an account whose address is not
   confirmed is treated exactly like an address no account uses.
 - Every refusal that does not depend on the account comes before the account is looked up, so it is the same for
-  every address: an unknown organization or role (404 `not_found`), a caller who may not manage the organization or
-  may not hand out the roles named (403 `forbidden`), a missing or malformed address or too many roles (400
+  every address: an unknown organization or role (404 `not_found`), a caller who may not manage the organization or may
+  not assign the roles named (403 `forbidden`), a missing or malformed address or too many roles (400
   `validation_failed`).
-- The only refusals that come after the lookup concern an account that is already a member: changing the roles of an
-  owner without being one (403 `forbidden`) and leaving the organization without an owner (409 `last_owner`). The
-  member listing the caller reads already shows these members and their roles.
+- The only refusal that comes after the lookup concerns an account that is already a member (409 `already_member`). The
+  member listing the caller reads already shows this member. It is decided before the confirmation of the address is
+  read, so it does not tell whether a member's address is confirmed.
 
 ### Enumeration through the member listing (limit)
 
@@ -43,13 +44,44 @@ current routes.
 The timing of the add route is not made constant either: adding an existing account writes rows, an address no account
 uses does not. Since the listing answers the same question outright, the package does not pad the timing.
 
-What a host can do today:
+What the package does about it: it keeps that question to people the application trusts.
 
-- Set `Organizations.AnyUserCanCreate` to false: only administrators create organizations, so only the people they make
-  managers can add accounts, and an administrator can list every account anyway.
+- Creating an organization needs an administrator or the organization creator role, in every authorization mode, so an
+  ordinary user cannot make itself a manager.
+- Adding a member by its address needs, on top of managing the organization, an administrator or an organization
+  creator. Any other manager (an owner or manager someone else appointed, or the owner of an organization created before
+  2.0.0) gets the same 403 `forbidden` for every address, before the address is read; it changes the roles of the members
+  it already sees by their identifier (`PUT organizations/{organizationId}/members/{userId}/roles`), where a user who is
+  not a member of that organization, existing or not, is the same 404.
+- An owner hands out only the roles whose permissions it holds in that organization, so it cannot hand out the
+  organization creator role, and that role counts only when given application-wide.
+
+What is left: administrators and organization creators can still learn, for the organizations they manage, whether an
+address has an account. They are the people the application chose to trust with it.
+
+What a host can do on top of it:
+
+- Give the organization creator role only to people it would let learn which addresses have an account.
 - Rate limit the member routes (or every signed-in route) and watch for a caller adding many addresses.
 - Keep display names free of data the account would not show to strangers, or tell users that the members of their
   organizations see their name and address.
+
+### Silent loss of a role
+
+A manager could take away a role it cannot give back, by mistake (a form that does not show the role) or on purpose.
+
+- Adding by address never changes the roles of a member: its address is refused (409 `already_member`) and nothing is
+  written, administrators included. Of two simultaneous additions of one address, one adds and the other is refused.
+- Changing roles, by identifier only, compares the roles held with the roles asked for: when a role taken
+  away or added is one the caller may not assign, the whole change is refused (403 `forbidden`) and nothing is written.
+  A role that is held and kept is not a change. Administrators may assign every role; the last owner stays protected
+  for everyone.
+- To send the held roles back, a manager needs their identifiers: `GET organizations/{organizationId}/roles`, open to
+  the managers of that organization only, gives the identifier and name of the roles its members hold there, and the
+  permissions only of the roles the caller may assign. The names are those the member listing already shows; a role
+  held only in another organization or application-wide is not listed.
+- Removing a member still takes all its roles away: that is what removing means, and it leaves a visible trace, the
+  missing member.
 
 ### Viewing as an added account
 

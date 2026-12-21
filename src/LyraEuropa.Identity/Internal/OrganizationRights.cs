@@ -15,7 +15,7 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
     /// </summary>
     public async Task<bool> ManagesAsync(Guid userId, Guid organizationId, bool isOwner, CancellationToken cancellationToken) =>
         options.Value.AuthorizationMode == IdentityAuthorizationMode.None
-            ? isOwner && await authorization.IsMemberAsync(userId, organizationId, cancellationToken).ConfigureAwait(false)
+            ? isOwner
             : await authorization.HasPermissionAsync(userId, IdentityPermissions.ManageOrganization, organizationId, null, cancellationToken).ConfigureAwait(false);
 
     /// <summary><see cref="ManagesAsync(Guid, Guid, bool, CancellationToken)"/>, reading the owner role first.</summary>
@@ -48,10 +48,32 @@ internal sealed class OrganizationRights(IdentityDb db, IIdentityAuthorization a
                 && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.ManageOrganization))));
     }
 
+    /// <summary>
+    /// True when the user may create organizations: an enabled administrator, or an enabled user holding, application-wide (a role given
+    /// outside any organization), a role that carries <see cref="IdentityPermissions.CreateOrganization"/>. Read from the role assignments
+    /// themselves, never from <see cref="IIdentityAuthorization.HasPermissionAsync"/>: in <see cref="IdentityAuthorizationMode.None"/> that
+    /// answers yes for every permission, which would let every user create organizations again.
+    /// </summary>
+    public async Task<bool> CanCreateAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (await authorization.IsAdministratorAsync(userId, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return await db.Users.AsNoTracking().AnyAsync(
+            user => user.Id == userId && !user.IsDisabled
+                && db.UserRoles.Any(assignment => assignment.UserId == userId && assignment.OrganizationId == null
+                    && db.RolePermissions.Any(grant => grant.RoleId == assignment.RoleId && grant.Permission == IdentityPermissions.CreateOrganization)),
+            cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<bool> HoldsOwnerRoleAsync(Guid userId, Guid organizationId, CancellationToken cancellationToken) =>
         OwnerAssignments(organizationId).AnyAsync(assignment => assignment.UserId == userId, cancellationToken);
 
+    /// <summary>The owner roles held in the organization by its members; a row left by someone who is not a member counts for nothing.</summary>
     public IQueryable<LyraUserRole> OwnerAssignments(Guid organizationId) =>
         db.UserRoles.AsNoTracking().Where(assignment => assignment.OrganizationId == organizationId
+            && db.Members.Any(member => member.OrganizationId == organizationId && member.UserId == assignment.UserId)
             && db.Roles.Any(role => role.Id == assignment.RoleId && role.IsOwnerRole));
 }

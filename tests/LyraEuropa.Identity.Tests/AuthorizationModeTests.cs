@@ -86,7 +86,7 @@ public sealed class AuthorizationModeTests
 
         var keys = await ReadAsync<List<string>>(await host.GetAsync(IdentityRoutes.Permissions, admin.AccessToken));
 
-        Assert.Equal([IdentityPermissions.ManageOrganization, TestAppEndpoints.ProjectRead, TestAppEndpoints.ReportRead], keys);
+        Assert.Equal([IdentityPermissions.CreateOrganization, IdentityPermissions.ManageOrganization, TestAppEndpoints.ProjectRead, TestAppEndpoints.ReportRead], keys);
     }
 
     [Fact]

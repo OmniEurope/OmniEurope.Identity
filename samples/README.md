@@ -29,7 +29,9 @@ Delete that folder to start from an empty database.
 2. The demo does not send e-mails: it keeps them. Open `http://localhost:5280/demo/outbox` and follow the confirmation link.
 3. Sign in. The administrator sees the Users and Roles pages; create a role with `notes.read` and give it to another account.
 4. Create a second account: without a role it is refused the notes (HTTP 403) and the administration pages.
-5. Create an organization, work in it: the notes shown are the notes of that organization only.
+5. As the administrator, create an organization and work in it: the notes shown are the notes of that organization only.
+   Creating one takes an administrator or an organization creator: another account sees no creation form until the
+   administrator gives it the `OrganizationCreator` role from the Users page.
 6. Turn the authenticator on from the Account page, then sign out and sign in again with a code or a recovery code.
 7. Use "Forgot your password?" and follow the reset link from the outbox.
 8. As the administrator, open Users and choose "View as" on the second account, give a reason and start: the banner

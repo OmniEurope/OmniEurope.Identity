@@ -3,7 +3,7 @@ namespace LyraEuropa.Identity.Tests;
 /// <summary>
 /// Adding a member by address answers the same whether or not an account uses that address, so the add route is no way to learn which
 /// addresses have an account. Every refusal that does not depend on the account (the caller's rights, the roles, the address format) comes
-/// before the account is looked up.
+/// before the account is looked up; the only other answer names someone the member listing shows already.
 /// </summary>
 public sealed class OrganizationMemberEnumerationTests
 {
@@ -22,12 +22,30 @@ public sealed class OrganizationMemberEnumerationTests
             await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest(bob.Email, []), owner.AccessToken)),
             await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest("nobody@example.test", []), owner.AccessToken)),
             await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest("unproved@example.test", []), owner.AccessToken)),
-            await AnswerAsync(await host.PostAsync(members, new AddOrganizationMemberRequest(bob.Email, []), owner.AccessToken)),
         ];
 
         Assert.Equal("204 ", Assert.Single(answers.Distinct(StringComparer.Ordinal)));
         var listed = await ReadAsync<List<OrganizationMemberSummary>>(await host.GetAsync(members, owner.AccessToken));
         Assert.Equal(["bob@example.test", "owner@example.test"], listed.Select(member => member.Email));
+    }
+
+    [Fact]
+    public async Task Adding_a_member_again_does_not_tell_whether_its_address_is_confirmed()
+    {
+        await using var host = await StartAsync(RolesWithRequiredConfirmation());
+        var owner = await host.ConfirmedSignInAsync("owner@example.test");
+        var bob = await host.ConfirmedSignInAsync("bob@example.test");
+        var organization = await host.CreateOrganizationAsync(owner, "Team");
+        var members = AdminActions.Members(organization.Id);
+        await host.AddMemberAsync(owner, organization.Id, bob.Email);
+
+        var confirmed = await host.PostAsync(members, new AddOrganizationMemberRequest(bob.Email, []), owner.AccessToken);
+        await host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.Id == bob.UserId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.EmailConfirmed, false), TestContext.Current.CancellationToken));
+        var unconfirmed = await host.PostAsync(members, new AddOrganizationMemberRequest(bob.Email, []), owner.AccessToken);
+
+        await AssertProblemAsync(confirmed, HttpStatusCode.Conflict, IdentityErrorCodes.AlreadyMember);
+        await AssertProblemAsync(unconfirmed, HttpStatusCode.Conflict, IdentityErrorCodes.AlreadyMember);
     }
 
     [Fact]

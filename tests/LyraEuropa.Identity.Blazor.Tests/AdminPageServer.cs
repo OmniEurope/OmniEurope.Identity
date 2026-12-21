@@ -37,8 +37,10 @@ internal sealed class AdminPageServer
     /// <summary>Every call other than the session refresh, as "METHOD route?query", in the order received.</summary>
     public ConcurrentQueue<string> Queries { get; } = new();
 
-    public static AdminPageServer Wire(BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route) =>
-        new(context, route, "admin", administrator: true);
+    /// <param name="administrator">False to sign in a user who is not an administrator of the whole application.</param>
+    public static AdminPageServer Wire(
+        BunitContext context, Func<HttpMethod, string, HttpRequestMessage, Task<HttpResponseMessage>> route, bool administrator = true) =>
+        new(context, route, "admin", administrator);
 
     /// <param name="userId">The subject of the signed-in user's token.</param>
     /// <param name="administrator">False to sign in a user who is not an administrator of the whole application.</param>

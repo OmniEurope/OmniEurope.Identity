@@ -31,6 +31,7 @@ public static class IdentityMessages
         [IdentityErrorCodes.NotFound] = "This item does not exist or is not visible to you.",
         [IdentityErrorCodes.TooManyRequests] = TooManyRequests,
         ["http_429"] = TooManyRequests,
+        [IdentityErrorCodes.AlreadyMember] = "This person is already a member of the organization. Use \"Change roles\" to change their roles.",
         [IdentityErrorCodes.LastOwner] = "An organization keeps at least one owner.",
         [IdentityErrorCodes.ImpersonationRestricted] = "This action is not available while you view the application as another user.",
         [IdentityCallResult.Unreachable] = "The server cannot be reached. Check the connection and try again.",

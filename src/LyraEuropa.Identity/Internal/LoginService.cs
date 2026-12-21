@@ -124,7 +124,7 @@ internal sealed class LoginService(
         }
 
         user.LastLoginAt = time.GetUtcNow().UtcDateTime;
-        bootstrap.Apply(user);
+        await bootstrap.ApplyAsync(user, cancellationToken).ConfigureAwait(false);
         var session = await sessions.OpenAsync(user, cancellationToken).ConfigureAwait(false);
         return new LoginStep(new LoginResult(session.AccessToken, session.AccessTokenExpiresAt, false, null), session);
     }

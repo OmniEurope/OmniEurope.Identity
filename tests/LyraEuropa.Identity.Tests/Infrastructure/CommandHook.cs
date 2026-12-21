@@ -64,9 +64,11 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
     }
 
     /// <summary>An UPDATE of the identity table whose SET clause assigns exactly these columns.</summary>
-    public static Func<DbCommand, bool> Updates(string table, params string[] columns) => command =>
+    public static Func<DbCommand, bool> Updates(string table, params string[] columns) => command => IsUpdate(command.CommandText, table, columns);
+
+    /// <summary>True when the text is an UPDATE of the identity table whose SET clause assigns exactly these columns.</summary>
+    public static bool IsUpdate(string text, string table, params string[] columns)
     {
-        var text = command.CommandText;
         if (!text.StartsWith($"UPDATE \"identity_{table}\"", StringComparison.Ordinal))
         {
             return false;
@@ -75,7 +77,7 @@ public sealed partial class CommandHook : DbCommandInterceptor, IDbTransactionIn
         var set = text[text.IndexOf("SET", StringComparison.Ordinal)..text.IndexOf("WHERE", StringComparison.Ordinal)];
         var assigned = AssignedColumn().Matches(set).Select(found => found.Groups[1].Value).Order(StringComparer.Ordinal);
         return assigned.SequenceEqual(columns.Order(StringComparer.Ordinal), StringComparer.Ordinal);
-    };
+    }
 
     /// <summary>A SELECT whose first table is this identity table.</summary>
     public static Func<DbCommand, bool> Selects(string table) => command =>
