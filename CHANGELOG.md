@@ -39,6 +39,9 @@ project uses Semantic Versioning.
     address with `s` cannot be registered meanwhile. Look for `Email` values that contain U+017F: check the administrator
     flag and the open sessions, which the upgrade leaves as they are, then write `NormalizedEmail` with the `ſ` kept.
     Every other address 1.0.0 registered keeps its normalized form.
+11. **Check who is administrator** when `BootstrapAdministrators` lists an address with letters outside ASCII: 1.0.0 also gave the
+    flag to the account of an address that only shares its upper case (`νίκοσ` for `νίκος`). The upgrade leaves the flags already
+    given as they are.
 
 ### Breaking
 
@@ -101,6 +104,12 @@ project uses Semantic Versioning.
   an ASCII `S`: whoever registered and confirmed `boſſ@example.com` became administrator when `boss@example.com` was a bootstrap
   address, received the links asked for that address, and kept its owner from registering. No character outside ASCII is
   turned into an ASCII one any more.
+- An account becomes administrator only when its address is the one listed in `BootstrapAdministrators`, case ignored. Distinct
+  letters outside ASCII share one upper case (`ς` and `σ`, `μ` and the micro sign `µ`, `β` and `ϐ`, `в` and `ᲀ`): whoever registered
+  and confirmed `boss@νίκοσ.example` became administrator when `boss@νίκος.example` was listed. The lower case must now be the
+  same too, and the startup logs a warning with the identifier of a confirmed account refused for that reason. An address
+  listed in capitals never promotes an account written with a final sigma: list it as the account writes it. Signing in and
+  the stored normalized addresses do not change.
 - A link proves the mailbox it was sent to, and only that one. When the application changed the address of an account, a
   link sent to the previous address confirmed the new one, promoted it when it was a bootstrap address, or reset the
   password.
@@ -149,7 +158,7 @@ project uses Semantic Versioning.
 
 - The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
   (what goes with the row, what stays, and which checks it must make itself) or changes its address, and what a collation
-  that ignores accents or case changes.
+  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account.
 
 ## [1.0.0]
 

@@ -124,6 +124,16 @@ removed. Because whoever registers an address first owns the account, the list n
 (an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
 with registration closed, an account the application creates itself must have `EmailConfirmed` set to be promoted.
 
+The address of the account must be the listed one, spaces around it and case ignored: both have the same invariant upper
+case (as in "Changing an address") **and** the same invariant lower case. The upper case alone is not enough, because distinct
+letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma), and so are
+addresses that differ by `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
+letter and its capital, and the three forms of the digraphs `Ǆ`, `Ǉ`, `Ǌ` and `Ǳ` (`Ǆ`, `ǅ`, `ǆ`).
+
+List the address as the account writes it. In capitals, a letter stands for its ordinary small form: `ΝΊΚΟΣ` promotes
+`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. When a confirmed account is refused only for its letters,
+the startup logs a warning with the identifier of the account, not its address.
+
 ### Changing an address
 
 No route changes the address of an account: an application that needs it writes the row itself, in one statement or one
@@ -161,7 +171,8 @@ with its own level). What they give depends on the provider:
 
 The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
 ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
-one. Case is ignored, and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
+one. Case is ignored (see Known limitations for the letters that share an upper case, and Bootstrap administrators for the
+stricter rule there), and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
 (U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
 address it takes for a registered one cannot be registered, and is answered like a known address, without any e-mail. Role
 names follow the index too (409 `role_name_taken`); they give no right, the permissions of the role do. The database compares
@@ -563,6 +574,11 @@ gate expects exactly one report per test project.
 - Registering a known address sends its owner a password reset link: the volume is bounded by the rate limit of the
   registration route.
 - `locked_out` is answered only for an existing account.
+- Two addresses that have the same upper case cannot both have an account, even when they are two mailboxes: `νίκος@example.com`
+  and `νίκοσ@example.com`, or an address with `μ` and the same with the micro sign `µ`. The first one registered keeps the account.
+  Registering the second is refused like any known address, and signing in, asking for a link or adding a member with it reaches
+  the first account: its password is still needed, and the links go to the mailbox of that account, never to the address typed.
+  The administrator flag is not concerned: see Bootstrap administrators.
 - The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation while the
   successor is unused, obtain access tokens and a refresh token until the browser refreshes next: that refresh presents
   the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
