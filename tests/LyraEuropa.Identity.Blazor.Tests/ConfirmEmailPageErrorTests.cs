@@ -13,7 +13,7 @@ public sealed class ConfirmEmailPageErrorTests : BunitContext
         Services.GetRequiredService<NavigationManager>().NavigateTo("/account/confirm-email?token=used-token");
         var page = Render<ConfirmEmail>();
 
-        page.Find("#oe-identity-password").Change("correct horse battery");
+        page.Find("#lyra-identity-password").Change("correct horse battery");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
@@ -22,7 +22,7 @@ public sealed class ConfirmEmailPageErrorTests : BunitContext
         AssertAlert(page, "This link is wrong, already used or expired.");
         Assert.Empty(page.FindAll($"a[href='{IdentityPagePaths.ForgotPassword}']"));
         Assert.NotNull(page.Find("form"));
-        AssertEmptyField(page, "#oe-identity-password");
+        AssertEmptyField(page, "#lyra-identity-password");
         BusyButton.AssertIdle(page.Find("button"));
     }
 }

@@ -37,7 +37,7 @@ public sealed class LoginPageFeatureTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal(1, server.CountFor("/features")));
         Assert.Empty(page.FindAll("nav a"));
-        Assert.NotNull(page.Find("#oe-identity-email"));
+        Assert.NotNull(page.Find("#lyra-identity-email"));
         Assert.Empty(page.FindAll("[role=alert]"));
     }
 
@@ -73,15 +73,15 @@ public sealed class LoginPageFeatureTests : BunitContext
             _ => null,
         });
         var page = Render<Login>();
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change("correct horse");
+        page.Find("#lyra-identity-email").Change("ada@example.test");
+        page.Find("#lyra-identity-password").Change("correct horse");
         BusyButton.AssertIdle(page.Find("button"));
 
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
         login.SetResult(FakeIdentityServer.Json(new LoginResult(null, null, true, "step")));
-        page.WaitForElement("#oe-identity-code").Change("000000");
+        page.WaitForElement("#lyra-identity-code").Change("000000");
         BusyButton.AssertIdle(page.Find("button"));
 
         page.Find("form").Submit();

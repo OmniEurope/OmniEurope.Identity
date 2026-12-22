@@ -3,19 +3,19 @@
 @inject NavigationManager Navigation
 @inject IOptions<LyraIdentityClientOptions> Options
 
-<section class="oe-identity oe-identity-login">
+<section class="lyra-identity lyra-identity-login">
     <h1>Sign in</h1>
 
     @if (_twoFactorToken is null)
     {
-        <EditForm Model="_credentials" OnValidSubmit="SignInAsync" FormName="oe-identity-login">
+        <EditForm Model="_credentials" OnValidSubmit="SignInAsync" FormName="lyra-identity-login">
             <p>
-                <label for="oe-identity-email">E-mail address</label>
-                <InputText id="oe-identity-email" type="email" autocomplete="username" required @bind-Value="_credentials.Email" />
+                <label for="lyra-identity-email">E-mail address</label>
+                <InputText id="lyra-identity-email" type="email" autocomplete="username" required @bind-Value="_credentials.Email" />
             </p>
             <p>
-                <label for="oe-identity-password">Password</label>
-                <InputText id="oe-identity-password" type="password" autocomplete="current-password" required @bind-Value="_credentials.Password" />
+                <label for="lyra-identity-password">Password</label>
+                <InputText id="lyra-identity-password" type="password" autocomplete="current-password" required @bind-Value="_credentials.Password" />
             </p>
             <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Sign in</button></p>
         </EditForm>
@@ -34,15 +34,15 @@
     }
     else
     {
-        <EditForm Model="_second" OnValidSubmit="CompleteAsync" FormName="oe-identity-login-two-factor">
+        <EditForm Model="_second" OnValidSubmit="CompleteAsync" FormName="lyra-identity-login-two-factor">
             <p>Enter the code shown by your authenticator application, or one of your recovery codes.</p>
             <p>
-                <label for="oe-identity-code">Code</label>
-                <InputText id="oe-identity-code" autocomplete="one-time-code" required @bind-Value="_second.Code" />
+                <label for="lyra-identity-code">Code</label>
+                <InputText id="lyra-identity-code" autocomplete="one-time-code" required @bind-Value="_second.Code" />
             </p>
             <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Continue</button></p>
         </EditForm>
-        <p><button type="button" class="oe-identity-login-back" disabled="@_busy" @onclick="UseAnotherAccount">Use another account</button></p>
+        <p><button type="button" class="lyra-identity-login-back" disabled="@_busy" @onclick="UseAnotherAccount">Use another account</button></p>
     }
 
     @if (_error is not null)

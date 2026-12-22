@@ -5,8 +5,8 @@
 
 @if (_actor is not null)
 {
-    <aside class="oe-identity oe-identity-impersonation-banner" aria-labelledby="oe-identity-impersonation-status">
-        <p id="oe-identity-impersonation-status" role="status">
+    <aside class="lyra-identity lyra-identity-impersonation-banner" aria-labelledby="lyra-identity-impersonation-status">
+        <p id="lyra-identity-impersonation-status" role="status">
             You are viewing the application as <strong>@_targetName</strong>@(_targetEmail is null ? "." : $" ({_targetEmail}).")
             @if (_actor.Email.Length > 0)
             {

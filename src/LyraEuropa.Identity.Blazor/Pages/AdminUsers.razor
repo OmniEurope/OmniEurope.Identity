@@ -3,12 +3,12 @@
 @inject IdentityAdminClient Admin
 @inject IdentityApiClient Api
 
-<section class="oe-identity oe-identity-admin-users">
+<section class="lyra-identity lyra-identity-admin-users">
     <h1>Users</h1>
 
     <form role="search" @onsubmit="SearchAsync" @onsubmit:preventDefault>
-        <label for="oe-identity-user-search">Search by e-mail address or name</label>
-        <input id="oe-identity-user-search" type="search" @bind="_search" />
+        <label for="lyra-identity-user-search">Search by e-mail address or name</label>
+        <input id="lyra-identity-user-search" type="search" @bind="_search" />
         <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Search</button>
     </form>
 
@@ -55,11 +55,11 @@
 
     @if (_roleTarget is not null && _roles is not null)
     {
-        <section aria-labelledby="oe-identity-user-roles">
-            <h2 id="oe-identity-user-roles">Application-wide role of @_roleTarget.DisplayName</h2>
+        <section aria-labelledby="lyra-identity-user-roles">
+            <h2 id="lyra-identity-user-roles">Application-wide role of @_roleTarget.DisplayName</h2>
             <p>
-                <label for="oe-identity-user-role">Role</label>
-                <select id="oe-identity-user-role" @bind="_roleId">
+                <label for="lyra-identity-user-role">Role</label>
+                <select id="lyra-identity-user-role" @bind="_roleId">
                     <option value="">Choose a role</option>
                     @foreach (var role in _roles)
                     {

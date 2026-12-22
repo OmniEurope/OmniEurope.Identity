@@ -27,8 +27,8 @@ internal static class PageElements
     internal static void SubmitPassword<TComponent>(IRenderedComponent<TComponent> page, string password)
         where TComponent : Microsoft.AspNetCore.Components.IComponent
     {
-        page.Find("#oe-identity-email").Change("ada@example.test");
-        page.Find("#oe-identity-password").Change(password);
+        page.Find("#lyra-identity-email").Change("ada@example.test");
+        page.Find("#lyra-identity-password").Change(password);
         page.Find("form").Submit();
     }
 
@@ -36,14 +36,14 @@ internal static class PageElements
     internal static void AssertStaysOnCodeStep(IRenderedComponent<Login> page)
     {
         AssertAlert(page, "Wrong or expired code.");
-        AssertEmptyField(page, "#oe-identity-code");
-        Assert.Empty(page.FindAll("#oe-identity-password"));
+        AssertEmptyField(page, "#lyra-identity-code");
+        Assert.Empty(page.FindAll("#lyra-identity-password"));
     }
 
     /// <summary>Waits for the second step of the sign-in, types the code and submits it.</summary>
     internal static void SubmitCode(IRenderedComponent<Login> page, string code)
     {
-        page.WaitForElement("#oe-identity-code").Change(code);
+        page.WaitForElement("#lyra-identity-code").Change(code);
         page.Find("form").Submit();
     }
 }

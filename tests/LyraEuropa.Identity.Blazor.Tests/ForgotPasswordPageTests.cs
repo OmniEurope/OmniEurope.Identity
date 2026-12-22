@@ -12,7 +12,7 @@ public sealed class ForgotPasswordPageTests : BunitContext
         var page = Render<ForgotPassword>();
         Assert.Equal(IdentityPagePaths.Login, page.Find("a").GetAttribute("href"));
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#lyra-identity-email").Change("ada@example.test");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => BusyButton.AssertBusy(page.Find("button")));
@@ -30,7 +30,7 @@ public sealed class ForgotPasswordPageTests : BunitContext
         PageServer.Use(this, (_, route) => route == IdentityRoutes.ForgotPassword ? PageServer.Refused(HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests) : null);
         var page = Render<ForgotPassword>();
 
-        page.Find("#oe-identity-email").Change("ada@example.test");
+        page.Find("#lyra-identity-email").Change("ada@example.test");
         page.Find("form").Submit();
 
         AssertAlert(page, "Too many requests. Wait a moment and try again.");

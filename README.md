@@ -31,7 +31,7 @@ The packages target `net10.0` and `net11.0`.
 ## Status
 
 Version 2.0.0 reserves creating organizations and adding members by address to administrators and organization
-creators. See [CHANGELOG.md](CHANGELOG.md).
+creators, and renames the `oe-identity-*` classes of the pages to `lyra-identity-*`. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Security model
 
@@ -513,7 +513,7 @@ computer is not left signed in.
 
 ### Pages
 
-The pages are plain semantic HTML with `oe-identity-*` classes and no style of their own, so any design system can
+The pages are plain semantic HTML with `lyra-identity-*` classes and no style of their own, so any design system can
 dress them. Their texts are in English.
 
 | Path | Page |

@@ -42,6 +42,8 @@ project uses Semantic Versioning.
 11. **Check who is administrator** when `BootstrapAdministrators` lists an address with letters outside ASCII: 1.0.0 also gave the
     flag to the account of an address that only shares its upper case (`νίκοσ` for `νίκος`). The upgrade leaves the flags already
     given as they are.
+12. **A host that styles or selects the pages** replaces `oe-identity` with `lyra-identity` in its style sheets, scripts and
+    browser tests (see Renamed). Nothing reports an old selector: it just stops matching.
 
 ### Breaking
 
@@ -61,6 +63,18 @@ project uses Semantic Versioning.
   `Organizations.OwnerRoleName`, stops the start.
 - A confirmation or password reset link is refused (400 `invalid_token`) once the address of the account is no longer the
   one it was sent to, and so is a link sent by 1.0.0.
+- The CSS classes, element ids and form names of the client pages change their prefix (see Renamed).
+
+### Renamed
+
+- The pages and components of `LyraEuropa.Identity.Blazor` use `lyra-identity` where 1.0.0 used `oe-identity`: the CSS
+  classes (`lyra-identity`, `lyra-identity-login`, `lyra-identity-impersonation-banner` and the others), the element ids
+  (`lyra-identity-email`, `lyra-identity-members` and the others, with the `for` and `aria-labelledby` attributes that
+  point to them) and the form names. What follows the prefix does not change. A host that overrides these classes, or
+  selects the classes or the ids from a script or a browser test, renames them there the same way.
+- Names that stored data, tokens and sessions depend on keep their 1.0.0 form, with nothing to do: the session cookie
+  `oe_identity_session`, the claims `oe_admin` and `oe_imp`, the default token issuer and audience `OmniEurope.Identity`,
+  and the Data Protection purposes `OmniEurope.Identity.TwoFactorSecret.v1` and `OmniEurope.Identity.RecoveryCodeKey.v1`.
 
 ### Added
 
