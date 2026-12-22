@@ -37,6 +37,19 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
 
     public void Detach(object entity) => context.Entry(entity).State = EntityState.Detached;
 
+    /// <summary>
+    /// Forgets the loaded rows that match, dropping any change not saved. The application shares the context and may have loaded rows that
+    /// another request deleted since: such a copy hides that the row is gone, so adding it again, or deleting what it hangs on, would fail.
+    /// </summary>
+    public void Forget<T>(DbSet<T> rows, Func<T, bool> match)
+        where T : class
+    {
+        foreach (var loaded in rows.Local.Where(match).ToList())
+        {
+            Detach(loaded);
+        }
+    }
+
     /// <summary>Reads the entity again from its row, dropping any change not saved; false when the row no longer exists.</summary>
     public async Task<bool> ReloadAsync(object entity, CancellationToken cancellationToken)
     {
@@ -65,8 +78,14 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
         return found.Find(user => UsesAddress(user, normalizedEmail));
     }
 
-    /// <summary>True when the account uses exactly this normalized address, whatever the collation of the database.</summary>
-    public static bool UsesAddress(LyraUser user, string normalizedEmail) => string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal);
+    /// <summary>
+    /// True when the account uses exactly this normalized address, whatever the collation of the database. Both columns must say it: the
+    /// mail goes to <see cref="LyraUser.Email"/>, and version 1.0.0 stored some addresses under the normalized form of another mailbox
+    /// (see <see cref="InputRules.UpperCase"/>). An account whose columns disagree uses neither address.
+    /// </summary>
+    public static bool UsesAddress(LyraUser user, string normalizedEmail) =>
+        string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)
+        && string.Equals(InputRules.NormalizeEmail(user.Email), normalizedEmail, StringComparison.Ordinal);
 
     /// <summary>
     /// Runs the work in a read committed transaction whose first statement writes the organization row, so the works of one organization

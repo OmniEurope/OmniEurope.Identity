@@ -19,7 +19,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            var upper = term.ToUpperInvariant();
+            var upper = InputRules.NormalizeEmail(term);
             query = query.Where(user => user.NormalizedEmail.Contains(upper) || user.DisplayName.Contains(term));
         }
 

@@ -88,6 +88,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
 
         role.Name = request!.Name.Trim();
         var permissions = Requested(request);
+        db.Forget(db.RolePermissions, grant => grant.RoleId == roleId);
         var held = await db.RolePermissions.Where(grant => grant.RoleId == roleId).ToListAsync(cancellationToken).ConfigureAwait(false);
         db.RolePermissions.RemoveRange(held.Where(grant => !permissions.Contains(grant.Permission, StringComparer.Ordinal)));
         AddPermissions(roleId, permissions.Except(held.Select(grant => grant.Permission), StringComparer.Ordinal));
@@ -108,6 +109,9 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
             return IdentityErrors.Validation("The organization owner role cannot be deleted.");
         }
 
+        // The database deletes the permissions and the assignments with the role.
+        db.Forget(db.RolePermissions, grant => grant.RoleId == roleId);
+        db.Forget(db.UserRoles, assignment => assignment.RoleId == roleId);
         db.Roles.Remove(role);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return null;

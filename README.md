@@ -130,7 +130,9 @@ No route changes the address of an account: an application that needs it writes 
 save:
 
 - `Email`, the new address, and `NormalizedEmail`, the same trimmed and in invariant upper case
-  (`email.Trim().ToUpperInvariant()`): sign-in, links, member additions and `BootstrapAdministrators` read the second one;
+  (`email.Trim().ToUpperInvariant()`), except that a long s (`ſ`, U+017F) stays as it is where `ToUpperInvariant` writes an
+  ASCII `S`: sign-in, links, member additions and `BootstrapAdministrators` look for the second one and check that the first
+  one gives it. An account whose two columns disagree uses neither address;
 - `EmailConfirmed` to false, unless the application proved the new address itself: the package cannot know it changed, and a
   confirmed account whose new address is listed in `BootstrapAdministrators` becomes administrator at its next sign-in or at
   the next startup.
@@ -159,10 +161,11 @@ with its own level). What they give depends on the provider:
 
 The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
 ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
-one. The unique index still uses that collation: an address it takes for a registered one cannot be registered, and is
-answered like a known address, without any e-mail. Role names follow the index too (409 `role_name_taken`); they give no
-right, the permissions of the role do. The database compares the permission keys and the resource types and identifiers: see
-Known limitations.
+one. Case is ignored, and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
+(U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
+address it takes for a registered one cannot be registered, and is answered like a known address, without any e-mail. Role
+names follow the index too (409 `role_name_taken`); they give no right, the permissions of the role do. The database compares
+the permission keys and the resource types and identifiers: see Known limitations.
 
 ### Sessions
 

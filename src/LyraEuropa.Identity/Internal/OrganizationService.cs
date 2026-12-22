@@ -229,6 +229,7 @@ internal sealed class OrganizationService(
 
         // A role or a grant an earlier version left behind when it removed the member never comes back with the new membership.
         await DeleteRolesAndGrantsAsync(organizationId, user.Id, cancellationToken).ConfigureAwait(false);
+        db.Forget(db.Members, member => member.OrganizationId == organizationId && member.UserId == user.Id);
         db.Members.Add(new LyraOrganizationMember { OrganizationId = organizationId, UserId = user.Id, JoinedAt = time.GetUtcNow().UtcDateTime });
         AddRoles(organizationId, user.Id, roles.Value.RoleIds);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

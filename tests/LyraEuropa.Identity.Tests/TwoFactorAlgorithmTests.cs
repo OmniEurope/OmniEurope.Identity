@@ -34,6 +34,7 @@ public sealed class TwoFactorAlgorithmTests
     [InlineData("MZXW1")]
     [InlineData("MZXW8")]
     [InlineData("MZ-XW")]
+    [InlineData("MZXW\u017f")]
     public void Base32_refuses_a_character_outside_its_alphabet(string text)
     {
         Assert.Throws<FormatException>(() => Base32.Decode(text));

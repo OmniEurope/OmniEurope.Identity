@@ -19,7 +19,7 @@ internal sealed class BootstrapAdministrators(IdentityDb db, IOptions<LyraIdenti
     public async Task ApplyAsync(LyraUser user, CancellationToken cancellationToken)
     {
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        if (user.BootstrapAppliedAt is null && user.EmailConfirmed && NormalizedEmails().Contains(user.NormalizedEmail, StringComparer.Ordinal))
+        if (user.BootstrapAppliedAt is null && user.EmailConfirmed && NormalizedEmails().Exists(email => IdentityDb.UsesAddress(user, email)))
         {
             await PromoteAsync(user.Id, cancellationToken).ConfigureAwait(false);
             await db.ReloadAsync(user, cancellationToken).ConfigureAwait(false);
@@ -37,9 +37,9 @@ internal sealed class BootstrapAdministrators(IdentityDb db, IOptions<LyraIdenti
         var emails = NormalizedEmails();
         if (emails.Count > 0)
         {
-            var found = await NeverApplied(db.Users.Where(user => emails.Contains(user.NormalizedEmail)))
-                .Select(user => new { user.Id, user.NormalizedEmail }).ToListAsync(cancellationToken).ConfigureAwait(false);
-            var listed = found.Where(user => emails.Contains(user.NormalizedEmail, StringComparer.Ordinal));
+            var found = await NeverApplied(db.Users.AsNoTracking().Where(user => emails.Contains(user.NormalizedEmail)))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var listed = found.Where(user => emails.Exists(email => IdentityDb.UsesAddress(user, email)));
             foreach (var id in listed.Select(user => user.Id).Order())
             {
                 await PromoteAsync(id, cancellationToken).ConfigureAwait(false);

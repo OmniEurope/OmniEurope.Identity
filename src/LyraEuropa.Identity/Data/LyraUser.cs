@@ -10,8 +10,8 @@ public sealed class LyraUser
     public string Email { get; set; } = string.Empty;
 
     /// <summary>
-    /// <see cref="Email"/> trimmed, in invariant upper case; unique. Every lookup compares it exactly, so an application that writes it itself
-    /// writes this very form.
+    /// <see cref="Email"/> trimmed, in invariant upper case, unique; a character outside ASCII whose upper case is an ASCII letter (the long
+    /// s, U+017F) is kept as it is. Every lookup compares it exactly, so an application that writes it itself writes this very form.
     /// </summary>
     public string NormalizedEmail { get; set; } = string.Empty;
 

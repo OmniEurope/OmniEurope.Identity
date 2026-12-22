@@ -137,7 +137,67 @@ public sealed class HostLoadedRowTests
             member => member.UserId == other.UserId, TestContext.Current.CancellationToken)));
     }
 
-    // Every request starts by loading the accounts and the roles, tracked, on the context the package uses.
+    [Fact]
+    public async Task A_permission_removed_meanwhile_is_given_again_by_the_save_that_keeps_it()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(Settings(hook));
+        var admin = await host.SignInAdministratorAsync();
+        var role = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var route = Route(IdentityRoutes.Role, "{roleId}", role.Id);
+        HttpResponseMessage? removed = null;
+        hook.ArmBeforeTransaction(async () => removed = await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest("Reader", []), admin.AccessToken));
+
+        var saved = await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest("Reader", [TestAppEndpoints.ProjectRead]), admin.AccessToken);
+
+        Assert.Equal((1, HttpStatusCode.OK, HttpStatusCode.OK), (hook.Fired, removed?.StatusCode, saved.StatusCode));
+        Assert.Equal([TestAppEndpoints.ProjectRead], await host.WithDbAsync(db => db.Set<LyraRolePermission>()
+            .Where(grant => grant.RoleId == role.Id).Select(grant => grant.Permission).ToListAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_role_is_deleted_after_its_permission_and_its_assignment_were_removed_meanwhile()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(Settings(hook));
+        var admin = await host.SignInAdministratorAsync();
+        var role = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        await host.AssignAsync(admin, admin.UserId, role.Id);
+        var route = Route(IdentityRoutes.Role, "{roleId}", role.Id);
+        HttpResponseMessage? saved = null;
+        HttpResponseMessage? unassigned = null;
+        hook.ArmBeforeTransaction(async () =>
+        {
+            saved = await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest("Reader", []), admin.AccessToken);
+            unassigned = await host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, new AssignRoleRequest(admin.UserId, role.Id, null), admin.AccessToken);
+        });
+
+        var deleted = await host.SendAsync(HttpMethod.Delete, route, null, admin.AccessToken);
+
+        Assert.Equal((1, HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (hook.Fired, saved?.StatusCode, unassigned?.StatusCode, deleted.StatusCode));
+        Assert.False(await host.WithDbAsync(db => db.Set<LyraRole>().AnyAsync(row => row.Id == role.Id, TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_member_removed_meanwhile_is_added_again()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(Settings(hook));
+        var admin = await host.SignInAdministratorAsync();
+        var other = await host.RegisterAsync(Email);
+        var team = await host.CreateOrganizationAsync(admin, "Team");
+        await host.AddMemberAsync(admin, team.Id, Email);
+        HttpResponseMessage? removed = null;
+        hook.ArmBeforeTransaction(async () => removed = await host.SendAsync(
+            HttpMethod.Delete, $"{AdminActions.Members(team.Id)}/{other.Id}", null, admin.AccessToken));
+
+        var added = await host.PostAsync(AdminActions.Members(team.Id), new AddOrganizationMemberRequest(Email, []), admin.AccessToken);
+
+        Assert.Equal((1, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (hook.Fired, removed?.StatusCode, added.StatusCode));
+        Assert.True(await host.WithDbAsync(db => db.Set<LyraOrganizationMember>().AnyAsync(member => member.UserId == other.Id, TestContext.Current.CancellationToken)));
+    }
+
+    // Every request starts by loading the accounts, the roles and what hangs on them, tracked, on the context the package uses.
     private static HostSettings Settings(CommandHook hook, EmailConfirmationMode confirmation = EmailConfirmationMode.Optional) => new()
     {
         ConnectionPerContext = true,
@@ -153,6 +213,9 @@ public sealed class HostLoadedRowTests
             var db = context.RequestServices.GetRequiredService<TestDbContext>();
             await db.Set<LyraUser>().LoadAsync(context.RequestAborted);
             await db.Set<LyraRole>().LoadAsync(context.RequestAborted);
+            await db.Set<LyraRolePermission>().LoadAsync(context.RequestAborted);
+            await db.Set<LyraUserRole>().LoadAsync(context.RequestAborted);
+            await db.Set<LyraOrganizationMember>().LoadAsync(context.RequestAborted);
             await next(context);
         }),
     };

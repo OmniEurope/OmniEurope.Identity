@@ -31,8 +31,14 @@ project uses Semantic Versioning.
 8. **Links sent before the upgrade** and not used yet (address confirmation, password reset) answer 400 `invalid_token`:
    they do not say which address they were sent to. The user asks for a new one.
 9. **Accounts the application writes itself** need `NormalizedEmail` to be exactly the address, trimmed, in invariant upper
-   case (`ToUpperInvariant`). A value written another way was found when the collation of the database ignores case; it is
-   no longer. An application that changes an address follows "Changing an address" in the README.
+   case (`ToUpperInvariant`, a long s kept as it is). A value written another way was found when the collation of the
+   database ignores case; it is no longer, nor is an account whose `Email` does not give its `NormalizedEmail`. An
+   application that changes an address follows "Changing an address" in the README.
+10. **An account whose address contains a long s** (`ſ`, U+017F) was stored by 1.0.0 under the address written with `s`, which
+    may belong to someone else. It no longer signs in, receives a link it asks for or becomes administrator, and the
+    address with `s` cannot be registered meanwhile. Look for `Email` values that contain U+017F: check the administrator
+    flag and the open sessions, which the upgrade leaves as they are, then write `NormalizedEmail` with the `ſ` kept.
+    Every other address 1.0.0 registered keeps its normalized form.
 
 ### Breaking
 
@@ -91,6 +97,10 @@ project uses Semantic Versioning.
 - An address is compared exactly before it selects an account or makes it administrator, whatever the collation of the
   database. Under a collation that ignores accents or case, an address that only looks like another one signed in to its
   account and received its links, and adding a member by address could add the look-alike.
+- An address written with a long s (`ſ`, U+017F) no longer stands for the one written with `s`. Its invariant upper case is
+  an ASCII `S`: whoever registered and confirmed `boſſ@example.com` became administrator when `boss@example.com` was a bootstrap
+  address, received the links asked for that address, and kept its owner from registering. No character outside ASCII is
+  turned into an ASCII one any more.
 - A link proves the mailbox it was sent to, and only that one. When the application changed the address of an account, a
   link sent to the previous address confirmed the new one, promoted it when it was a bootstrap address, or reset the
   password.
@@ -129,6 +139,9 @@ project uses Semantic Versioning.
   instead of failing with a 500.
 - The same role assignment or resource grant sent twice at the same moment is written once, application-wide ones included,
   and a change retried by the execution strategy after a transient error no longer writes its rows twice.
+- When the application had loaded the permissions, the assignments or the members on the same context, saving a role with a
+  permission that another request had just removed, deleting a role that had just lost a permission or an assignment, and
+  adding a member who had just been removed failed with a 500.
 - The organizations page clears the members, the role editor and the "View as" form as soon as another organization is
   opened, and ignores the late answers of the previous one.
 
