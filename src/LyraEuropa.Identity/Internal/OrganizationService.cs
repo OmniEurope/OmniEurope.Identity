@@ -209,10 +209,11 @@ internal sealed class OrganizationService(
         }
 
         // From here on the account decides. A member is refused before its confirmation is read, so the answer tells no more than the
-        // listing; an address no account may join with changes nothing and answers as the success below.
+        // listing; an address no account may join with changes nothing and answers as the success below. The account of another mailbox that
+        // only shares the upper case of the address is not the one the caller named.
         var normalized = InputRules.NormalizeEmail(request!.Email);
         var user = await IdentityDb.FindByAddressAsync(db.Users.AsNoTracking(), normalized, cancellationToken).ConfigureAwait(false);
-        if (user is null)
+        if (user is null || !InputRules.IsSameAddress(user.Email, request.Email))
         {
             return null;
         }

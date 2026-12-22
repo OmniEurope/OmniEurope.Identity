@@ -14,12 +14,13 @@ internal sealed class UserTokenService(IdentityDb db, TimeProvider time)
 
     /// <summary>
     /// True when the link was sent to the address the user has now. The application may have changed it since: the link then proves another
-    /// mailbox. A link sent by version 1.0.0 does not say where it was sent, and is refused.
+    /// mailbox, even when both addresses have the same upper case. Only the case of the address may differ. A link sent by version 1.0.0
+    /// does not say where it was sent, and is refused.
     /// </summary>
     public static bool WasSentToAddressOf(LyraUser user, string token) => SecureTokens.IsFor(token.Trim(), AddressOf(user));
 
     // Both columns: the mail goes to one, the other one signs in and decides who is a bootstrap administrator.
-    private static string AddressOf(LyraUser user) => $"{InputRules.NormalizeEmail(user.Email)}\n{user.NormalizedEmail}";
+    private static string AddressOf(LyraUser user) => $"{InputRules.MailboxOf(user.Email)}\n{user.NormalizedEmail}";
 
     private string Add(string token, Guid userId, IdentityTokenPurpose purpose, TimeSpan lifetime)
     {

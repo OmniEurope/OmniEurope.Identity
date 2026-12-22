@@ -112,7 +112,11 @@ project uses Semantic Versioning.
   the stored normalized addresses do not change.
 - A link proves the mailbox it was sent to, and only that one. When the application changed the address of an account, a
   link sent to the previous address confirmed the new one, promoted it when it was a bootstrap address, or reset the
-  password.
+  password. Two addresses that only share their upper case (`νίκοσ` and `νίκος`) are two mailboxes there too; a change of case
+  alone keeps the links.
+- Adding a member by address adds only the account of that address, case ignored. The address `boss@νίκος.example` added the
+  account of `boss@νίκοσ.example`, another mailbox, with the roles given; it now adds nobody and answers like an address
+  without an account. An address typed in capitals never adds an account written with a final sigma.
 - A change that waits for a lock decides on the committed account or role even when the application had loaded it on the same
   context before (a middleware of its own). A setup could replace the secret of an authenticator turned on meanwhile, a
   second step could open a session on an account disabled meanwhile, and resetting an authenticator, enabling an account,

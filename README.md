@@ -148,7 +148,9 @@ save:
   the next startup.
 
 The links sent to the previous address then answer 400 `invalid_token`, reset links included: they prove a mailbox the
-account no longer uses. `POST email/resend` sends a confirmation link to the new one. The open sessions stay open.
+account no longer uses. This includes a new address that only shares the upper case of the previous one (`νίκος` for `νίκοσ`,
+or for `ΝΊΚΟΣ`); a change of case alone keeps the links, by the rule of "Bootstrap administrators". `POST email/resend` sends a
+confirmation link to the new one. The open sessions stay open.
 
 ### Database
 
@@ -172,7 +174,7 @@ with its own level). What they give depends on the provider:
 The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
 ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
 one. Case is ignored (see Known limitations for the letters that share an upper case, and Bootstrap administrators for the
-stricter rule there), and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
+stricter rule there, which the links and the addition of a member follow too), and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
 (U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
 address it takes for a registered one cannot be registered, and is answered like a known address, without any e-mail. Role
 names follow the index too (409 `role_name_taken`); they give no right, the permissions of the role do. The database compares
@@ -576,8 +578,9 @@ gate expects exactly one report per test project.
 - `locked_out` is answered only for an existing account.
 - Two addresses that have the same upper case cannot both have an account, even when they are two mailboxes: `νίκος@example.com`
   and `νίκοσ@example.com`, or an address with `μ` and the same with the micro sign `µ`. The first one registered keeps the account.
-  Registering the second is refused like any known address, and signing in, asking for a link or adding a member with it reaches
-  the first account: its password is still needed, and the links go to the mailbox of that account, never to the address typed.
+  Registering the second is refused like any known address, and signing in or asking for a link with it reaches the first
+  account: its password is still needed, and the links go to the mailbox of that account, never to the address typed. Adding a
+  member with it adds nobody and answers like an address without an account; in capitals, `ΝΊΚΟΣ` adds `νίκοσ`, never `νίκος`.
   The administrator flag is not concerned: see Bootstrap administrators.
 - The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation while the
   successor is unused, obtain access tokens and a refresh token until the browser refreshes next: that refresh presents

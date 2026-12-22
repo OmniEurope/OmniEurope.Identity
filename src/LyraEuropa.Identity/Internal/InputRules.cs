@@ -9,7 +9,8 @@ internal static class InputRules
     public const int MaximumNameLength = 100;
 
     /// <summary>
-    /// The one form under which an address is stored, looked up, compared and sealed in a link: trimmed, in <see cref="UpperCase"/>.
+    /// The one form under which an address is stored and looked up: trimmed, in <see cref="UpperCase"/>. It selects an account and proves
+    /// no mailbox: see <see cref="MailboxOf"/>.
     /// </summary>
     public static string NormalizeEmail(string email) => UpperCase(email.Trim());
 
@@ -35,9 +36,10 @@ internal static class InputRules
     /// upper case alone is shared by distinct letters (the Greek final sigma and sigma, the micro sign and mu), which are other mailboxes.
     /// An address in capitals stands for the ordinary small letters: a capital sigma is never a final one.
     /// </summary>
-    public static bool IsSameAddress(string first, string second) =>
-        string.Equals(NormalizeEmail(first), NormalizeEmail(second), StringComparison.Ordinal)
-        && string.Equals(LowerCase(first.Trim()), LowerCase(second.Trim()), StringComparison.Ordinal);
+    public static bool IsSameAddress(string first, string second) => string.Equals(MailboxOf(first), MailboxOf(second), StringComparison.Ordinal);
+
+    /// <summary>The text two addresses share exactly when they are the same letters, case ignored (<see cref="IsSameAddress"/>).</summary>
+    public static string MailboxOf(string email) => $"{NormalizeEmail(email)}\n{LowerCase(email.Trim())}";
 
     private static string LowerCase(string text) =>
         string.Create(text.Length, text, static (lower, source) => source.AsSpan().ToLowerInvariant(lower));
