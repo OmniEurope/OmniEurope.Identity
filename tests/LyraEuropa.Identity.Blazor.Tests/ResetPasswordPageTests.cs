@@ -26,7 +26,7 @@ public sealed class ResetPasswordPageTests : BunitContext
         Open("/account/reset-password?token=link-token");
         var page = Render<ResetPassword>();
 
-        page.Find("#oe-identity-password").Change("new horse battery");
+        page.Find("#lyra-identity-password").Change("new horse battery");
         BusyButton.AssertIdle(page.Find("button"));
         page.Find("form").Submit();
 
@@ -49,12 +49,12 @@ public sealed class ResetPasswordPageTests : BunitContext
         Open("/account/reset-password?token=link-token");
         var page = Render<ResetPassword>();
 
-        page.Find("#oe-identity-password").Change("short");
+        page.Find("#lyra-identity-password").Change("short");
         page.Find("form").Submit();
 
         AssertAlert(page, "This password is too weak.");
         Assert.NotNull(page.Find("form"));
-        AssertEmptyField(page, "#oe-identity-password");
+        AssertEmptyField(page, "#lyra-identity-password");
         Assert.Empty(page.FindAll("[role=status]"));
     }
 

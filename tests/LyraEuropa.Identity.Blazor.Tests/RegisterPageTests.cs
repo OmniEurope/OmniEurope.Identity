@@ -35,7 +35,7 @@ public sealed class RegisterPageTests : BunitContext
 
     private static void Fill(IRenderedComponent<Register> page)
     {
-        page.WaitForElement("#oe-identity-name").Change("Ada");
+        page.WaitForElement("#lyra-identity-name").Change("Ada");
         SubmitPassword(page, "correct horse battery");
     }
 

@@ -36,7 +36,7 @@ public sealed class ImpersonationComponentTests : BunitContext
         Assert.Equal(
             "You are viewing the application as Bob (bob@example.test). You are signed in as Admin (admin@example.test).",
             Normalize(banner.Find("[role=status]").TextContent));
-        Assert.Equal("oe-identity-impersonation-status", banner.Find("aside").GetAttribute("aria-labelledby"));
+        Assert.Equal("lyra-identity-impersonation-status", banner.Find("aside").GetAttribute("aria-labelledby"));
         banner.Find("button").Click();
 
         banner.WaitForAssertion(() => Assert.Empty(banner.FindAll("aside")));
@@ -100,7 +100,7 @@ public sealed class ImpersonationComponentTests : BunitContext
 
         var form = RenderForm(parameters => parameters.Add(component => component.OrganizationId, Team).Add(component => component.StartedPath, "/notes"));
         Assert.True(form.Find("button[type=submit]").HasAttribute("disabled"));
-        form.Find("#oe-identity-view-as-reason").Change("  Ticket 7  ");
+        form.Find("#lyra-identity-view-as-reason").Change("  Ticket 7  ");
         form.Find("form").Submit();
 
         form.WaitForAssertion(() => Assert.EndsWith("/notes", navigation.Uri, StringComparison.Ordinal));
@@ -119,7 +119,7 @@ public sealed class ImpersonationComponentTests : BunitContext
         var cancelled = false;
 
         var form = RenderForm(parameters => parameters.Add(component => component.OnCancel, () => cancelled = true));
-        form.Find("#oe-identity-view-as-reason").Change("Ticket 7");
+        form.Find("#lyra-identity-view-as-reason").Change("Ticket 7");
         form.Find("form").Submit();
 
         AssertAlert(form, "You do not have access to this action.");

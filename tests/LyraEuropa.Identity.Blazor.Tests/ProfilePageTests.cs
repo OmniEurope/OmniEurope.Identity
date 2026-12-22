@@ -20,7 +20,7 @@ public sealed class ProfilePageTests : BunitContext
 
         me.SetResult(FakeIdentityServer.Json(Ada));
 
-        page.WaitForAssertion(() => Assert.Equal("Ada", page.Find("#oe-identity-display-name").GetAttribute("value")));
+        page.WaitForAssertion(() => Assert.Equal("Ada", page.Find("#lyra-identity-display-name").GetAttribute("value")));
         Assert.Contains("E-mail address: ada@example.test (confirmed)", page.Markup, StringComparison.Ordinal);
         Assert.Empty(page.FindAll("[role=status]"));
         Assert.Empty(page.FindAll("[role=alert]"));
@@ -57,7 +57,7 @@ public sealed class ProfilePageTests : BunitContext
             : PageServer.Answer(FakeIdentityServer.Json(Ada)));
         var page = OpenLoaded();
 
-        page.Find("#oe-identity-display-name").Change("Ada Lovelace");
+        page.Find("#lyra-identity-display-name").Change("Ada Lovelace");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => Assert.All(ProfileButtons(page), BusyButton.AssertBusy));
@@ -77,7 +77,7 @@ public sealed class ProfilePageTests : BunitContext
             : PageServer.Answer(FakeIdentityServer.Json(Ada)));
         var page = OpenLoaded();
 
-        page.Find("#oe-identity-display-name").Change(" ");
+        page.Find("#lyra-identity-display-name").Change(" ");
         page.Find("form").Submit();
 
         AssertAlert(page, "A field is missing or malformed.");
@@ -101,8 +101,8 @@ public sealed class ProfilePageTests : BunitContext
         var sent = server.SentTo(IdentityRoutes.ChangePassword);
         Assert.Contains("\"currentPassword\":\"old horse\"", sent.Body, StringComparison.Ordinal);
         Assert.Contains("\"newPassword\":\"new horse battery\"", sent.Body, StringComparison.Ordinal);
-        AssertEmptyField(page, "#oe-identity-current-password");
-        AssertEmptyField(page, "#oe-identity-new-password");
+        AssertEmptyField(page, "#lyra-identity-current-password");
+        AssertEmptyField(page, "#lyra-identity-new-password");
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class ProfilePageTests : BunitContext
             _ => null,
         });
         var page = Render<Profile>();
-        page.WaitForElement("#oe-identity-two-factor-password").Change("correct horse");
+        page.WaitForElement("#lyra-identity-two-factor-password").Change("correct horse");
 
         page.FindAll("form")[2].Submit();
 
@@ -154,8 +154,8 @@ public sealed class ProfilePageTests : BunitContext
 
     private static void ChangePassword(IRenderedComponent<Profile> page)
     {
-        page.Find("#oe-identity-current-password").Change("old horse");
-        page.Find("#oe-identity-new-password").Change("new horse battery");
+        page.Find("#lyra-identity-current-password").Change("old horse");
+        page.Find("#lyra-identity-new-password").Change("new horse battery");
         page.FindAll("form")[1].Submit();
     }
 
@@ -166,7 +166,7 @@ public sealed class ProfilePageTests : BunitContext
     private IRenderedComponent<Profile> OpenLoaded()
     {
         var page = Render<Profile>();
-        page.WaitForElement("#oe-identity-display-name");
+        page.WaitForElement("#lyra-identity-display-name");
         return page;
     }
 }

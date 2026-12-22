@@ -1,13 +1,13 @@
 @* Authenticator section of the profile page: set-up, current password and first code, recovery codes, turning it off. *@
 @inject IdentityApiClient Api
 
-<section aria-labelledby="oe-identity-two-factor" class="oe-identity-two-factor">
-    <h2 id="oe-identity-two-factor">Authenticator</h2>
+<section aria-labelledby="lyra-identity-two-factor" class="lyra-identity-two-factor">
+    <h2 id="lyra-identity-two-factor">Authenticator</h2>
 
     @if (_recoveryCodes is not null)
     {
         <p role="status">The authenticator is on. Keep these recovery codes somewhere safe: each one works once, and they are not shown again.</p>
-        <ul class="oe-identity-recovery-codes">
+        <ul class="lyra-identity-recovery-codes">
             @foreach (var recoveryCode in _recoveryCodes)
             {
                 <li><code>@recoveryCode</code></li>
@@ -17,10 +17,10 @@
     else if (Enabled)
     {
         <p>The authenticator is on: sign-in asks for its code.</p>
-        <EditForm Model="_disable" OnValidSubmit="DisableAsync" FormName="oe-identity-two-factor-disable">
+        <EditForm Model="_disable" OnValidSubmit="DisableAsync" FormName="lyra-identity-two-factor-disable">
             <p>
-                <label for="oe-identity-two-factor-password">Current password</label>
-                <InputText id="oe-identity-two-factor-password" type="password" autocomplete="current-password" required @bind-Value="_disable.Value" />
+                <label for="lyra-identity-two-factor-password">Current password</label>
+                <InputText id="lyra-identity-two-factor-password" type="password" autocomplete="current-password" required @bind-Value="_disable.Value" />
             </p>
             <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Turn the authenticator off</button></p>
         </EditForm>
@@ -39,14 +39,14 @@
             <dt>Link for applications that accept it</dt>
             <dd><code>@_setup.AuthenticatorUri</code></dd>
         </dl>
-        <EditForm Model="_enable" OnValidSubmit="EnableAsync" FormName="oe-identity-two-factor-enable">
+        <EditForm Model="_enable" OnValidSubmit="EnableAsync" FormName="lyra-identity-two-factor-enable">
             <p>
-                <label for="oe-identity-two-factor-current-password">Current password</label>
-                <InputText id="oe-identity-two-factor-current-password" type="password" autocomplete="current-password" required @bind-Value="_enable.CurrentPassword" />
+                <label for="lyra-identity-two-factor-current-password">Current password</label>
+                <InputText id="lyra-identity-two-factor-current-password" type="password" autocomplete="current-password" required @bind-Value="_enable.CurrentPassword" />
             </p>
             <p>
-                <label for="oe-identity-two-factor-code">Code</label>
-                <InputText id="oe-identity-two-factor-code" inputmode="numeric" autocomplete="one-time-code" required @bind-Value="_enable.Code" />
+                <label for="lyra-identity-two-factor-code">Code</label>
+                <InputText id="lyra-identity-two-factor-code" inputmode="numeric" autocomplete="one-time-code" required @bind-Value="_enable.Code" />
             </p>
             <p><button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@_busy">Turn the authenticator on</button></p>
         </EditForm>

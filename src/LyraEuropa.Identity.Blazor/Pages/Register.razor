@@ -1,7 +1,7 @@
 @page "/account/register"
 @inject IdentityApiClient Api
 
-<section class="oe-identity oe-identity-register">
+<section class="lyra-identity lyra-identity-register">
     <h1>Create an account</h1>
 
     @if (_features is { RegistrationOpen: false })
@@ -26,18 +26,18 @@
     }
     else
     {
-        <EditForm Model="_model" OnValidSubmit="CreateAsync" FormName="oe-identity-register">
+        <EditForm Model="_model" OnValidSubmit="CreateAsync" FormName="lyra-identity-register">
             <p>
-                <label for="oe-identity-name">Display name</label>
-                <InputText id="oe-identity-name" autocomplete="name" required @bind-Value="_model.DisplayName" />
+                <label for="lyra-identity-name">Display name</label>
+                <InputText id="lyra-identity-name" autocomplete="name" required @bind-Value="_model.DisplayName" />
             </p>
             <p>
-                <label for="oe-identity-email">E-mail address</label>
-                <InputText id="oe-identity-email" type="email" autocomplete="username" required @bind-Value="_model.Email" />
+                <label for="lyra-identity-email">E-mail address</label>
+                <InputText id="lyra-identity-email" type="email" autocomplete="username" required @bind-Value="_model.Email" />
             </p>
             <p>
-                <label for="oe-identity-password">Password</label>
-                <InputText id="oe-identity-password" type="password" autocomplete="new-password" required minlength="@(_features?.MinimumPasswordLength ?? 0)" @bind-Value="_model.Password" />
+                <label for="lyra-identity-password">Password</label>
+                <InputText id="lyra-identity-password" type="password" autocomplete="new-password" required minlength="@(_features?.MinimumPasswordLength ?? 0)" @bind-Value="_model.Password" />
                 @if (_features is not null)
                 {
                     <small>At least @_features.MinimumPasswordLength characters.</small>

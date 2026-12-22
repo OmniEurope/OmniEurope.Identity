@@ -26,7 +26,7 @@ public sealed class RegisterPageFeatureTests : BunitContext
         var page = Render<Register>();
 
         page.WaitForAssertion(() => Assert.Equal("At least 10 characters.", page.Find("small").TextContent));
-        Assert.Equal("10", page.Find("#oe-identity-password").GetAttribute("minlength"));
+        Assert.Equal("10", page.Find("#lyra-identity-password").GetAttribute("minlength"));
         Assert.Equal(IdentityPagePaths.Login, page.Find("form + p a").GetAttribute("href"));
     }
 
@@ -37,7 +37,7 @@ public sealed class RegisterPageFeatureTests : BunitContext
         var page = Render<Register>();
         page.WaitForAssertion(() => Assert.Equal(1, server.CountFor("/features")));
         Assert.Empty(page.FindAll("small"));
-        Assert.Equal("0", page.Find("#oe-identity-password").GetAttribute("minlength"));
+        Assert.Equal("0", page.Find("#lyra-identity-password").GetAttribute("minlength"));
 
         Fill(page);
 
@@ -77,14 +77,14 @@ public sealed class RegisterPageFeatureTests : BunitContext
         AssertAlert(page, "This password is too weak.");
         Assert.NotNull(page.Find("form"));
         BusyButton.AssertIdle(page.Find("button"));
-        AssertEmptyField(page, "#oe-identity-password");
-        Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
+        AssertEmptyField(page, "#lyra-identity-password");
+        Assert.Equal("ada@example.test", page.Find("#lyra-identity-email").GetAttribute("value"));
         Assert.Empty(page.FindAll("[role=status]"));
     }
 
     private static void Fill(IRenderedComponent<Register> page)
     {
-        page.WaitForElement("#oe-identity-name").Change("Ada");
+        page.WaitForElement("#lyra-identity-name").Change("Ada");
         SubmitPassword(page, "correct horse battery");
     }
 

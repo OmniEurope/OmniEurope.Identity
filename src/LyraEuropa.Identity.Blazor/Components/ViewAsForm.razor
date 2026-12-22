@@ -2,15 +2,15 @@
 @inject IdentityImpersonationClient Impersonation
 @inject NavigationManager Navigation
 
-<section class="oe-identity oe-identity-view-as" aria-labelledby="oe-identity-view-as">
-    <h2 id="oe-identity-view-as">View the application as @TargetName</h2>
+<section class="lyra-identity lyra-identity-view-as" aria-labelledby="lyra-identity-view-as">
+    <h2 id="lyra-identity-view-as">View the application as @TargetName</h2>
     <p>
         You will see what @TargetEmail sees until you stop, sign out or the time runs out. Changes to the account itself are refused, and
         the reason is kept in the audit trail.
     </p>
     <form @onsubmit="StartAsync" @onsubmit:preventDefault>
-        <label for="oe-identity-view-as-reason">Reason</label>
-        <textarea id="oe-identity-view-as-reason" required maxlength="@StartImpersonationRequest.MaximumReasonLength" @bind="_reason"></textarea>
+        <label for="lyra-identity-view-as-reason">Reason</label>
+        <textarea id="lyra-identity-view-as-reason" required maxlength="@StartImpersonationRequest.MaximumReasonLength" @bind="_reason"></textarea>
         <button type="submit" aria-busy="@Aria.Busy(_busy)" disabled="@(_busy || string.IsNullOrWhiteSpace(_reason))">Start viewing as this user</button>
         <button type="button" disabled="@_busy" @onclick="OnCancel">Cancel</button>
     </form>

@@ -13,7 +13,7 @@ public sealed class ConfirmEmailPageTests : BunitContext
 
         var page = Render<ConfirmEmail>();
 
-        Assert.NotNull(page.Find("#oe-identity-password"));
+        Assert.NotNull(page.Find("#lyra-identity-password"));
         Assert.Equal(0, server.CountFor("/email/confirm"));
         Assert.Empty(page.FindAll("[role=status]"));
     }
@@ -25,7 +25,7 @@ public sealed class ConfirmEmailPageTests : BunitContext
         Open("/account/confirm-email?token=link-token");
         var page = Render<ConfirmEmail>();
 
-        page.Find("#oe-identity-password").Change("correct horse battery");
+        page.Find("#lyra-identity-password").Change("correct horse battery");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => Assert.Equal("Your e-mail address is confirmed.", page.Find("[role=status]").TextContent));
@@ -42,7 +42,7 @@ public sealed class ConfirmEmailPageTests : BunitContext
         Open("/account/confirm-email?token=link-token");
         var page = Render<ConfirmEmail>();
 
-        page.Find("#oe-identity-password").Change("not the password");
+        page.Find("#lyra-identity-password").Change("not the password");
         page.Find("form").Submit();
 
         page.WaitForAssertion(() => Assert.StartsWith("Wrong password.", page.Find("[role=alert]").TextContent, StringComparison.Ordinal));

@@ -48,7 +48,7 @@ public sealed class LoginPageTests : BunitContext
         SubmitPassword(page, "wrong");
 
         AssertAlert(page, "Wrong e-mail address or password.");
-        AssertEmptyField(page, "#oe-identity-password");
+        AssertEmptyField(page, "#lyra-identity-password");
         Assert.False(Services.GetRequiredService<IdentitySession>().HasAccessToken);
     }
 
@@ -75,9 +75,9 @@ public sealed class LoginPageTests : BunitContext
         SubmitCode(page, "123456");
 
         AssertAlert(page, message);
-        Assert.Empty(page.FindAll("#oe-identity-code"));
-        Assert.Equal("ada@example.test", page.Find("#oe-identity-email").GetAttribute("value"));
-        AssertEmptyField(page, "#oe-identity-password");
+        Assert.Empty(page.FindAll("#lyra-identity-code"));
+        Assert.Equal("ada@example.test", page.Find("#lyra-identity-email").GetAttribute("value"));
+        AssertEmptyField(page, "#lyra-identity-password");
         Assert.False(Services.GetRequiredService<IdentitySession>().HasAccessToken);
     }
 
@@ -102,12 +102,12 @@ public sealed class LoginPageTests : BunitContext
         SubmitPassword(page, "correct horse");
         SubmitCode(page, "000000");
         page.WaitForElement("[role=alert]");
-        page.Find("button.oe-identity-login-back").Click();
+        page.Find("button.lyra-identity-login-back").Click();
 
-        page.WaitForElement("#oe-identity-email");
-        AssertEmptyField(page, "#oe-identity-email");
-        AssertEmptyField(page, "#oe-identity-password");
-        Assert.Empty(page.FindAll("#oe-identity-code"));
+        page.WaitForElement("#lyra-identity-email");
+        AssertEmptyField(page, "#lyra-identity-email");
+        AssertEmptyField(page, "#lyra-identity-password");
+        Assert.Empty(page.FindAll("#lyra-identity-code"));
         Assert.Empty(page.FindAll("[role=alert]"));
         Assert.Equal(1, server.CountFor("/login/two-factor"));
     }

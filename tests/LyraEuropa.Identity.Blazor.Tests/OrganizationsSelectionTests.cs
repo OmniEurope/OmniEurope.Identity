@@ -24,7 +24,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal(["Bureau"], page.FindAll("tbody td:first-child").Select(cell => cell.TextContent)));
         Assert.Null(Services.GetRequiredService<CurrentOrganization>().Id);
-        Assert.Empty(page.FindAll("#oe-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
         Assert.Empty(page.FindAll("[role=alert]"));
         var reload = server.Requests.Last(request => request.Method == HttpMethod.Get && request.Path.EndsWith("/organizations", StringComparison.Ordinal));
         Assert.Null(reload.Organization);
@@ -41,7 +41,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal(["Atelier"], page.FindAll("tbody td:first-child").Select(cell => cell.TextContent)));
         Assert.Equal(Atelier.OrganizationId, Services.GetRequiredService<CurrentOrganization>().Id);
-        Assert.Empty(page.FindAll("#oe-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         page.WaitForAssertion(() => Assert.Equal(["Atelier"], page.FindAll("tbody td:first-child").Select(cell => cell.TextContent)));
         Assert.Null(Services.GetRequiredService<CurrentOrganization>().Id);
-        Assert.Empty(page.FindAll("#oe-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         RemoveFrom(page, Atelier, "Bob");
 
-        page.WaitForAssertion(() => Assert.Equal(["Ada (ada@example.test) owner Remove"], page.FindAll("#oe-identity-members + ul li").Select(item => Normalize(item.TextContent))));
+        page.WaitForAssertion(() => Assert.Equal(["Ada (ada@example.test) owner Remove"], page.FindAll("#lyra-identity-members + ul li").Select(item => Normalize(item.TextContent))));
         Assert.Equal(Atelier.OrganizationId, Services.GetRequiredService<CurrentOrganization>().Id);
         Assert.Equal(2, page.FindAll("tbody tr").Count);
         Assert.Equal(1, server.CountFor("/organizations"));
@@ -84,7 +84,7 @@ public sealed class OrganizationsSelectionTests : BunitContext
 
         AssertAlert(page, "An organization keeps at least one owner.");
         Assert.Equal(Atelier.OrganizationId, Services.GetRequiredService<CurrentOrganization>().Id);
-        Assert.Equal(2, page.FindAll("#oe-identity-members + ul li").Count);
+        Assert.Equal(2, page.FindAll("#lyra-identity-members + ul li").Count);
         Assert.Equal(2, page.FindAll("tbody tr").Count);
     }
 
@@ -94,12 +94,12 @@ public sealed class OrganizationsSelectionTests : BunitContext
         var server = Serve();
         var page = Render<Organizations>();
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        Assert.Empty(page.FindAll("button.oe-identity-organization-none"));
+        Assert.Empty(page.FindAll("button.lyra-identity-organization-none"));
         WorkIn(page, Atelier);
 
-        page.Find("button.oe-identity-organization-none").Click();
+        page.Find("button.lyra-identity-organization-none").Click();
 
-        page.WaitForAssertion(() => Assert.Empty(page.FindAll("button.oe-identity-organization-none")));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("button.lyra-identity-organization-none")));
         Assert.Null(Services.GetRequiredService<CurrentOrganization>().Id);
         Assert.Empty(page.FindAll("tr[aria-current]"));
         Assert.Equal(2, server.CountFor("/organizations"));
@@ -117,9 +117,9 @@ public sealed class OrganizationsSelectionTests : BunitContext
     private static void RemoveFrom(IRenderedComponent<Organizations> page, OrganizationMembership organization, string member)
     {
         Row(page, organization).QuerySelectorAll("button").Single(button => button.TextContent == "Members").Click();
-        page.WaitForElement("#oe-identity-members");
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("#oe-identity-members + ul li").Count));
-        page.FindAll("#oe-identity-members + ul li").Single(item => item.TextContent.Contains(member, StringComparison.Ordinal)).QuerySelector("button")!.Click();
+        page.WaitForElement("#lyra-identity-members");
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("#lyra-identity-members + ul li").Count));
+        page.FindAll("#lyra-identity-members + ul li").Single(item => item.TextContent.Contains(member, StringComparison.Ordinal)).QuerySelector("button")!.Click();
     }
 
     private static AngleSharp.Dom.IElement Row(IRenderedComponent<Organizations> page, OrganizationMembership organization) =>

@@ -25,7 +25,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
 
         settings.WaitForAssertion(() => Assert.Equal(Setup.SharedKey, settings.FindAll("dd code")[0].TextContent));
         Assert.Equal(Setup.AuthenticatorUri, settings.FindAll("dd code")[1].TextContent);
-        Assert.NotNull(settings.Find("#oe-identity-two-factor-code"));
+        Assert.NotNull(settings.Find("#lyra-identity-two-factor-code"));
         Assert.Equal(HttpMethod.Post, server.SentTo(IdentityRoutes.TwoFactorSetup).Method);
         Assert.Empty(settings.FindAll("[role=alert]"));
     }
@@ -56,7 +56,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
 
         Enable(settings, "123456");
 
-        settings.WaitForAssertion(() => Assert.Equal(["aaaa-1111", "bbbb-2222"], settings.FindAll(".oe-identity-recovery-codes code").Select(code => code.TextContent)));
+        settings.WaitForAssertion(() => Assert.Equal(["aaaa-1111", "bbbb-2222"], settings.FindAll(".lyra-identity-recovery-codes code").Select(code => code.TextContent)));
         Assert.StartsWith("The authenticator is on. Keep these recovery codes", settings.Find("[role=status]").TextContent, StringComparison.Ordinal);
         Assert.Empty(settings.FindAll("form"));
         Assert.Empty(settings.FindAll("dd"));
@@ -77,12 +77,12 @@ public sealed class TwoFactorSettingsTests : BunitContext
         });
         var settings = OpenSetup();
         Enable(settings, "123456");
-        settings.WaitForElement(".oe-identity-recovery-codes");
+        settings.WaitForElement(".lyra-identity-recovery-codes");
 
         settings.Render(parameters => parameters.Add(component => component.Enabled, true));
 
-        Assert.Single(settings.FindAll(".oe-identity-recovery-codes code"));
-        Assert.Empty(settings.FindAll("#oe-identity-two-factor-password"));
+        Assert.Single(settings.FindAll(".lyra-identity-recovery-codes code"));
+        Assert.Empty(settings.FindAll("#lyra-identity-two-factor-password"));
     }
 
     [Fact]
@@ -95,10 +95,10 @@ public sealed class TwoFactorSettingsTests : BunitContext
 
         AssertAlert(settings, "Wrong or expired code.");
         Assert.Equal(Setup.SharedKey, settings.FindAll("dd code")[0].TextContent);
-        AssertEmptyField(settings, "#oe-identity-two-factor-code");
-        AssertEmptyField(settings, "#oe-identity-two-factor-current-password");
+        AssertEmptyField(settings, "#lyra-identity-two-factor-code");
+        AssertEmptyField(settings, "#lyra-identity-two-factor-current-password");
         BusyButton.AssertIdle(settings.Find("button[type=submit]"));
-        Assert.Empty(settings.FindAll(".oe-identity-recovery-codes"));
+        Assert.Empty(settings.FindAll(".lyra-identity-recovery-codes"));
         Assert.Equal(0, _changed);
     }
 
@@ -130,7 +130,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.Find("button").Click();
         if (refused == IdentityRoutes.TwoFactorEnable)
         {
-            settings.WaitForElement("#oe-identity-two-factor-code");
+            settings.WaitForElement("#lyra-identity-two-factor-code");
             Enable(settings, "123456");
         }
 
@@ -145,7 +145,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         var settings = RenderSettings(enabled: true);
         Assert.Contains("The authenticator is on: sign-in asks for its code.", settings.Markup, StringComparison.Ordinal);
 
-        settings.Find("#oe-identity-two-factor-password").Change("correct horse");
+        settings.Find("#lyra-identity-two-factor-password").Change("correct horse");
         settings.Find("form").Submit();
 
         settings.WaitForAssertion(() => BusyButton.AssertBusy(settings.Find("button[type=submit]")));
@@ -155,7 +155,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
         settings.WaitForAssertion(() =>
         {
             Assert.Equal(1, _changed);
-            AssertEmptyField(settings, "#oe-identity-two-factor-password");
+            AssertEmptyField(settings, "#lyra-identity-two-factor-password");
             BusyButton.AssertIdle(settings.Find("button[type=submit]"));
         });
         Assert.Contains("\"password\":\"correct horse\"", server.SentTo(IdentityRoutes.TwoFactorDisable).Body, StringComparison.Ordinal);
@@ -168,18 +168,18 @@ public sealed class TwoFactorSettingsTests : BunitContext
         PageServer.Use(this, (_, route) => route == IdentityRoutes.TwoFactorDisable ? PageServer.Refused(HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidCredentials) : null);
         var settings = RenderSettings(enabled: true);
 
-        settings.Find("#oe-identity-two-factor-password").Change("wrong");
+        settings.Find("#lyra-identity-two-factor-password").Change("wrong");
         settings.Find("form").Submit();
 
         AssertAlert(settings, "Wrong password.");
-        Assert.NotNull(settings.Find("#oe-identity-two-factor-password"));
+        Assert.NotNull(settings.Find("#lyra-identity-two-factor-password"));
         Assert.Equal(0, _changed);
     }
 
     private static void Enable(IRenderedComponent<TwoFactorSettings> settings, string code)
     {
-        settings.Find("#oe-identity-two-factor-current-password").Change("correct horse");
-        settings.Find("#oe-identity-two-factor-code").Change(code);
+        settings.Find("#lyra-identity-two-factor-current-password").Change("correct horse");
+        settings.Find("#lyra-identity-two-factor-code").Change(code);
         settings.Find("form").Submit();
     }
 
@@ -195,7 +195,7 @@ public sealed class TwoFactorSettingsTests : BunitContext
     {
         var settings = RenderSettings(enabled: false);
         settings.Find("button").Click();
-        settings.WaitForElement("#oe-identity-two-factor-code");
+        settings.WaitForElement("#lyra-identity-two-factor-code");
         return settings;
     }
 

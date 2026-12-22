@@ -25,9 +25,9 @@ public sealed class ImpersonationPagesTests : BunitContext
         Assert.DoesNotContain(Row(page, "Admin").QuerySelectorAll("button"), button => button.TextContent == "View as");
         Assert.DoesNotContain(Row(page, "Gone").QuerySelectorAll("button"), button => button.TextContent == "View as");
         await Button(Row(page, "Bob"), "View as").ClickAsync(new MouseEventArgs());
-        Assert.Equal("View the application as Bob", page.Find("#oe-identity-view-as").TextContent);
-        await Button(page.Find("section.oe-identity-view-as"), "Cancel").ClickAsync(new MouseEventArgs());
-        Assert.Empty(page.FindAll("#oe-identity-view-as"));
+        Assert.Equal("View the application as Bob", page.Find("#lyra-identity-view-as").TextContent);
+        await Button(page.Find("section.lyra-identity-view-as"), "Cancel").ClickAsync(new MouseEventArgs());
+        Assert.Empty(page.FindAll("#lyra-identity-view-as"));
     }
 
     [Fact]
@@ -51,14 +51,14 @@ public sealed class ImpersonationPagesTests : BunitContext
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
 
         await Button(page.FindAll("li").Single(item => item.TextContent.Contains("Dan", StringComparison.Ordinal)), "View as").ClickAsync(new MouseEventArgs());
-        Assert.Equal("View the application as Dan", page.Find("#oe-identity-view-as").TextContent);
+        Assert.Equal("View the application as Dan", page.Find("#lyra-identity-view-as").TextContent);
 
         // Showing the members again closes the form.
         await Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
-        page.WaitForAssertion(() => Assert.Empty(page.FindAll("#oe-identity-view-as")));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("#lyra-identity-view-as")));
         await Button(page.FindAll("li").Single(item => item.TextContent.Contains("Carol", StringComparison.Ordinal)), "View as").ClickAsync(new MouseEventArgs());
-        await Button(page.Find("section.oe-identity-view-as"), "Cancel").ClickAsync(new MouseEventArgs());
-        Assert.Empty(page.FindAll("#oe-identity-view-as"));
+        await Button(page.Find("section.lyra-identity-view-as"), "Cancel").ClickAsync(new MouseEventArgs());
+        Assert.Empty(page.FindAll("#lyra-identity-view-as"));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class ImpersonationPagesTests : BunitContext
         Button(Row(page, "Globex"), "Members").Click();
 
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
-        Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent);
+        Assert.Equal("Members of Globex", page.Find("#lyra-identity-members").TextContent);
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
         Button(Row(page, "Acme"), "Members").Click();
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));

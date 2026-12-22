@@ -28,10 +28,37 @@ dotnet add package LyraEuropa.Identity.Blazor   # Blazor WebAssembly front end (
 
 The packages target `net10.0` and `net11.0`.
 
+`LyraEuropa.Identity`, `LyraEuropa.Identity.Blazor` and `LyraEuropa.Identity.Contracts` replace `OmniEurope.Identity`,
+`OmniEurope.Identity.Blazor` and `OmniEurope.Identity.Contracts`: see "Upgrading from OmniEurope.Identity".
+
 ## Status
 
-Version 2.0.0 reserves creating organizations and adding members by address to administrators and organization
-creators. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.1.0 reserves creating organizations and adding members by address to administrators and organization
+creators, and renames the `oe-identity-*` classes of the pages to `lyra-identity-*`. It is a minor version that contains
+changes that need action: read [CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md) before upgrading.
+
+## Upgrading from OmniEurope.Identity
+
+`OmniEurope.Identity` 1.0.0 and `LyraEuropa.Identity` 1.0.0 are two different versions. From the second, version 1.1.0 needs no
+migration. From the first, it does, and names change. The complete steps are in "Upgrading from OmniEurope.Identity 1.0.0" of
+[CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md); in short:
+
+1. Replace the three packages, on the server and the client together, and `OmniEurope.Identity` with `LyraEuropa.Identity` in the
+   namespaces, but not in a `Jwt.Issuer` or `Jwt.Audience` you set.
+2. Replace `Omni` with `Lyra` in the names of types and methods: `OmniUser` is `LyraUser`, `AddOmniIdentity` is `AddLyraIdentity`
+   (now in `LyraEuropa.Identity.DependencyInjection`), `MapOmniIdentity` is `MapLyraIdentity` (now in `LyraEuropa.Identity.Routing`),
+   `ApplyOmniIdentityModel`, `AddOmniIdentityClient` and `AddOmniIdentityBearer` follow. Do the same where your code writes the
+   scheme `OmniIdentity` or the policies `OmniIdentity.SignedIn` and `OmniIdentity.Administrator` as text.
+3. Remove `Organizations.AnyUserCanCreate`: only administrators and organization creators create organizations now.
+4. **Add a migration and apply it before the new version answers requests.** It creates the table `identity_impersonations` and its
+   three indexes. Every sign-in and every authenticated request reads that table, even with impersonation off: without it they
+   answer 500.
+5. A client of your own expects 204 with no body from `POST session/refresh` without a session cookie (401 before), and from
+   `POST organizations/{organizationId}/members` (the member before).
+
+The session cookie, the claims, the default token issuer and audience, the Data Protection purposes, the password hashes and the
+existing tables with their `identity_` prefix do not change: with the same signing key, key ring and application name, open sessions
+and authenticators keep working.
 
 ## Security model
 
@@ -126,13 +153,21 @@ with registration closed, an account the application creates itself must have `E
 
 The address of the account must be the listed one, spaces around it and case ignored: both have the same invariant upper
 case (as in "Changing an address") **and** the same invariant lower case. The upper case alone is not enough, because distinct
-letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma), and so are
-addresses that differ by `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
+letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma). The same rule
+tells apart `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
 letter and its capital, and the three forms of the digraphs `Ǆ`, `Ǉ`, `Ǌ` and `Ǳ` (`Ǆ`, `ǅ`, `ǆ`).
 
+In a domain name, the last three pairs are not two domains: the IDNA mapping of UTS #46 turns the micro sign `µ` into `μ`,
+`ϐ` into `β` and `ᲀ` into `в`, so both spellings name one domain (sigma and final sigma stay two domains). The package
+compares an address as it is written and does not apply that mapping: `boss@µ.example` is not the listed `boss@μ.example`.
+List the domain with the letters the account uses.
+
 List the address as the account writes it. In capitals, a letter stands for its ordinary small form: `ΝΊΚΟΣ` promotes
-`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. When a confirmed account is refused only for its letters,
-the startup logs a warning with the identifier of the account, not its address.
+`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. Only the startup says when an account is refused for
+its letters: at each start, it logs one warning, with the identifier of the account and not its address, for every account
+that is confirmed, is not an administrator, was never promoted by the list and is refused for that reason alone. A
+confirmation, a password reset or a sign-in refuses it without a log line, and an account that is an administrator already
+is never named.
 
 ### Changing an address
 
@@ -156,8 +191,9 @@ confirmation link to the new one. The open sessions stay open.
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
 for the identity tables (prefixed `identity_` by default) or calls `EnsureCreated`. The schema must exist before the
-host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 2.0.0
-needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
+host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 1.1.0
+needs no migration over `LyraEuropa.Identity` 1.0.0, and one over `OmniEurope.Identity` 1.0.0, for the table
+`identity_impersonations`; the other upgrade steps are in [CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md).
 
 Changes that depend on each other run in read committed transactions that first lock a row (an organization, a role, a
 user, a session) by writing it, and the impersonation policy reads in a repeatable read transaction. Both levels are asked
@@ -166,7 +202,7 @@ with its own level). What they give depends on the provider:
 
 | Provider | Changes that lock a row first | Impersonation policy | Run by this project |
 | --- | --- | --- | --- |
-| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
+| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 1.1.0; not in the CI |
 | SQLite | One after the other (one writing transaction at a time) | Reads one state of the database | The test suite |
 | SQL Server | One after the other, by its documented row locks. Without `READ_COMMITTED_SNAPSHOT`, a read waits for a row being written, so two changes can deadlock: the server fails one of them (error 1205), a 500 unless an execution strategy retries it | **May mix two states**: repeatable read only locks the rows already read, so a role or a permission added during the check can be missed (see Known limitations) | No |
 | MySQL, MariaDB (InnoDB) | One after the other, by their documented row locks | Reads one state, by their documented snapshot | No |
@@ -281,8 +317,8 @@ The account is added without being asked, and the member listing then shows its 
 whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
 adding it and reading the listing. This is why creating an organization and adding by address are both kept to
 administrators and organization creators: the other managers, including the owners of organizations created before
-2.0.0, only change the roles of the members they already see. See
-[docs/security/organization-members.md](docs/security/organization-members.md).
+1.1.0, only change the roles of the members they already see. See
+[docs/security/organization-members.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/docs/security/organization-members.md).
 
 The member changes of one organization, and the roles and resource grants an administrator gives there, run one after the
 other: each runs in a transaction that first writes the organization row, so two owners removing or demoting each other at
@@ -445,7 +481,7 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   to them); with it off, they get the 403 `forbidden` of any other user. Rows are never deleted by the
   package. Add the table to the host's migration (or `EnsureCreated`).
 
-The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
+The threats considered and their answers are in [docs/security/impersonation-threat-model.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/docs/security/impersonation-threat-model.md).
 
 ### Behind a reverse proxy
 
@@ -505,7 +541,7 @@ computer is not left signed in.
 
 ### Pages
 
-The pages are plain semantic HTML with `oe-identity-*` classes and no style of their own, so any design system can
+The pages are plain semantic HTML with `lyra-identity-*` classes and no style of their own, so any design system can
 dress them. Their texts are in English.
 
 | Path | Page |
@@ -532,7 +568,7 @@ and who they really are, with a button that stops (`StoppedPath`, `/` by default
 ## Demo
 
 `samples/` holds a host and a WebAssembly client that exercise every flow in a browser; see
-[samples/README.md](samples/README.md).
+[samples/README.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/samples/README.md).
 
 ## Testing
 
@@ -577,7 +613,8 @@ gate expects exactly one report per test project.
   registration route.
 - `locked_out` is answered only for an existing account.
 - Two addresses that have the same upper case cannot both have an account, even when they are two mailboxes: `νίκος@example.com`
-  and `νίκοσ@example.com`, or an address with `μ` and the same with the micro sign `µ`. The first one registered keeps the account.
+  and `νίκοσ@example.com`, or an address with `μ` before the `@` and the same with the micro sign `µ`. The first one registered
+  keeps the account.
   Registering the second is refused like any known address, and signing in or asking for a link with it reaches the first
   account: its password is still needed, and the links go to the mailbox of that account, never to the address typed. Adding a
   member with it adds nobody and answers like an address without an account; in capitals, `ΝΊΚΟΣ` adds `νίκοσ`, never `νίκος`.

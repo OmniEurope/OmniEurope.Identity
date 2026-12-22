@@ -46,7 +46,7 @@ public sealed class OrganizationsPageTests : BunitContext
         Assert.Equal([("Acme", "owner"), ("Globex", "reader, writer")], rows);
         Assert.All(page.FindAll("tbody tr"), row => Assert.False(row.HasAttribute("aria-current")));
         Assert.All(page.FindAll("tbody tr"), row => Assert.False(Button(row, "Work in it").HasAttribute("disabled")));
-        Assert.Empty(page.FindAll("#oe-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
         await OpenMembersOfAcmeAsync(page);
 
-        page.WaitForAssertion(() => Assert.Equal("Members of Acme", page.Find("#oe-identity-members").TextContent));
+        page.WaitForAssertion(() => Assert.Equal("Members of Acme", page.Find("#lyra-identity-members").TextContent));
         var members = page.FindAll("li").Select(item => string.Join(' ', item.TextContent.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))).ToList();
         Assert.Equal(["Ada (ada@example.test) owner RemoveChange roles", "Bob (bob@example.test) RemoveChange roles"], members);
     }
@@ -93,8 +93,8 @@ public sealed class OrganizationsPageTests : BunitContext
         await OpenMembersOfAcmeAsync(page);
 
         AssertAlert(page, "You do not have access to this action.");
-        Assert.Empty(page.FindAll("#oe-identity-members"));
-        Assert.Empty(page.FindAll("#oe-identity-member-email"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-member-email"));
     }
 
     [Fact]
@@ -103,14 +103,14 @@ public sealed class OrganizationsPageTests : BunitContext
         var server = Serve();
         var page = await OpenMembersOfAcme();
 
-        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
-        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
+        await page.Find("#lyra-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
         var sent = AdminPageServer.Body<AddOrganizationMemberRequest>(Assert.Single(server.On(HttpMethod.Post, MembersRoute(Acme))));
         Assert.Equal("bob@example.test", sent.Email);
         Assert.Empty(sent.RoleIds);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-member-email").GetAttribute("value"));
+        Assert.Equal(string.Empty, page.Find("#lyra-identity-member-email").GetAttribute("value"));
         Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
         Assert.Empty(page.FindAll("[role=alert]"));
         Assert.Equal("If an account uses bob@example.test, it is now a member of Acme.", page.Find("[role=status]").TextContent);
@@ -122,8 +122,8 @@ public sealed class OrganizationsPageTests : BunitContext
         var server = Serve(add: AdminPageServer.NoContent);
         var page = await OpenMembersOfAcme();
 
-        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "nobody@example.test" });
-        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "nobody@example.test" });
+        await page.Find("#lyra-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Equal("If an account uses nobody@example.test, it is now a member of Acme.", page.Find("[role=status]").TextContent));
         Assert.Empty(page.FindAll("[role=alert]"));
@@ -137,11 +137,11 @@ public sealed class OrganizationsPageTests : BunitContext
         var server = Serve(add: () => FakeIdentityServer.Problem(HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden));
         var page = await OpenMembersOfAcme();
 
-        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "carol@example.test" });
-        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "carol@example.test" });
+        await page.Find("#lyra-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("[role=alert]")));
-        Assert.Equal("carol@example.test", page.Find("#oe-identity-member-email").GetAttribute("value"));
+        Assert.Equal("carol@example.test", page.Find("#lyra-identity-member-email").GetAttribute("value"));
         Assert.Empty(page.FindAll("[role=status]"));
         Assert.Single(page.FindAll("li"));
         Assert.Single(server.On(HttpMethod.Get, MembersRoute(Acme)));
@@ -155,8 +155,8 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = await OpenMembersOfAcme();
         var before = page.FindAll("li").Select(item => item.TextContent).ToList();
 
-        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
-        await page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
+        await page.Find("#lyra-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         AssertAlert(page, "This person is already a member of the organization. Use \"Change roles\" to change their roles.");
         Assert.Empty(page.FindAll("[role=status]"));
@@ -201,9 +201,9 @@ public sealed class OrganizationsPageTests : BunitContext
         var answer = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         Serve(pendingAdd: answer.Task);
         var page = await OpenMembersOfAcme();
-        await page.Find("#oe-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
+        await page.Find("#lyra-identity-member-email").ChangeAsync(new ChangeEventArgs { Value = "bob@example.test" });
 
-        var pending = page.Find("#oe-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
+        var pending = page.Find("#lyra-identity-member-email").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.True(Button(page.Find("li"), "Remove").HasAttribute("disabled")));
         Assert.All(page.FindAll("button[type=submit]"), BusyButton.AssertBusy);
@@ -225,7 +225,7 @@ public sealed class OrganizationsPageTests : BunitContext
         await OpenMembersOfAcmeAsync(page);
 
         page.WaitForAssertion(() => Assert.NotNull(Button(page.Find("li"), "Change roles")));
-        Assert.Empty(page.FindAll("#oe-identity-member-email"));
+        Assert.Empty(page.FindAll("#lyra-identity-member-email"));
     }
 
     [Fact]
@@ -237,10 +237,10 @@ public sealed class OrganizationsPageTests : BunitContext
 
         await OpenMembersOfAcmeAsync(page);
 
-        page.WaitForAssertion(() => Assert.Equal("Members of Acme", page.Find("#oe-identity-members").TextContent));
+        page.WaitForAssertion(() => Assert.Equal("Members of Acme", page.Find("#lyra-identity-members").TextContent));
         Assert.Empty(server.On(HttpMethod.Get, RolesRoute(Acme)));
         Assert.DoesNotContain(page.FindAll("li button"), button => button.TextContent == "Change roles");
-        Assert.Empty(page.FindAll("#oe-identity-member-email"));
+        Assert.Empty(page.FindAll("#lyra-identity-member-email"));
     }
 
     [Fact]
@@ -254,13 +254,13 @@ public sealed class OrganizationsPageTests : BunitContext
         Assert.Equal([("manager", true, false), ("owner", false, false)], RolesOffered(page));
         await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = false });
         await RoleBox(page, 1).ChangeAsync(new ChangeEventArgs { Value = true });
-        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+        await page.Find(".lyra-identity-member-roles").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Contains("(bob@example.test) owner", page.FindAll("li")[1].TextContent, StringComparison.Ordinal));
         var sent = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(Assert.Single(server.On(HttpMethod.Put, MemberRolesRoute(Acme, Bob))));
         Assert.Equal([OwnerRole.Id], sent.RoleIds);
         Assert.Equal(2, server.On(HttpMethod.Get, MembersRoute(Acme)).Count);
-        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Empty(page.FindAll(".lyra-identity-member-roles"));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class OrganizationsPageTests : BunitContext
 
         Assert.Equal([("manager", false, false), ("owner", false, false), ("reader (you may not change this role)", true, true)], RolesOffered(page));
         await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = true });
-        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+        await page.Find(".lyra-identity-member-roles").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Contains("(bob@example.test) manager, reader", page.FindAll("li")[1].TextContent, StringComparison.Ordinal));
         var sent = AdminPageServer.Body<SetOrganizationMemberRolesRequest>(Assert.Single(server.On(HttpMethod.Put, MemberRolesRoute(Acme, Bob))));
@@ -306,7 +306,7 @@ public sealed class OrganizationsPageTests : BunitContext
         await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
 
         await RoleBox(page, 1).ChangeAsync(new ChangeEventArgs { Value = false });
-        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+        await page.Find(".lyra-identity-member-roles").SubmitAsync(new EventArgs());
 
         AssertAlert(page, "An organization keeps at least one owner.");
         Assert.Contains("(ada@example.test) owner", page.Find("li").TextContent, StringComparison.Ordinal);
@@ -319,21 +319,21 @@ public sealed class OrganizationsPageTests : BunitContext
         Serve(first: path => path == MembersRoute(Globex) ? globexMembers.Task : null);
         var page = await OpenMembersOfAcme();
         await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
-        Assert.Single(page.FindAll(".oe-identity-member-roles"));
+        Assert.Single(page.FindAll(".lyra-identity-member-roles"));
 
         var opening = Button(Row(page, "Globex"), "Members").ClickAsync(new MouseEventArgs());
 
-        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Empty(page.FindAll(".lyra-identity-member-roles"));
         Assert.Empty(page.FindAll("li"));
-        Assert.Empty(page.FindAll("#oe-identity-members"));
+        Assert.Empty(page.FindAll("#lyra-identity-members"));
 
         globexMembers.SetResult(FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Bob }));
         await opening;
 
-        page.WaitForAssertion(() => Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent));
+        page.WaitForAssertion(() => Assert.Equal("Members of Globex", page.Find("#lyra-identity-members").TextContent));
         Assert.Contains("Bob", Assert.Single(page.FindAll("li")).TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain(page.FindAll("li button"), button => button.TextContent == "Change roles");
-        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Empty(page.FindAll(".lyra-identity-member-roles"));
     }
 
     [Fact]
@@ -351,7 +351,7 @@ public sealed class OrganizationsPageTests : BunitContext
         acmeMembers.SetResult(FakeIdentityServer.Json(new List<OrganizationMemberSummary> { Ada }));
         await openingAcme;
 
-        Assert.Equal("Members of Globex", page.Find("#oe-identity-members").TextContent);
+        Assert.Equal("Members of Globex", page.Find("#lyra-identity-members").TextContent);
         Assert.Contains("Bob", Assert.Single(page.FindAll("li")).TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain(page.FindAll("li button"), button => button.TextContent == "Change roles");
     }
@@ -364,13 +364,13 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = await OpenMembersOfAcme();
         await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
 
-        var saving = page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+        var saving = page.Find(".lyra-identity-member-roles").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.All(page.FindAll("tbody tr"), row => Assert.True(Button(row, "Members").HasAttribute("disabled"))));
         saved.SetResult(AdminPageServer.NoContent());
         await saving;
         page.WaitForAssertion(() => Assert.All(page.FindAll("tbody tr"), row => Assert.False(Button(row, "Members").HasAttribute("disabled"))));
-        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Empty(page.FindAll(".lyra-identity-member-roles"));
     }
 
     [Fact]
@@ -380,12 +380,12 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = await OpenMembersOfAcme();
         await Button(page.Find("li"), "Change roles").ClickAsync(new MouseEventArgs());
 
-        await page.Find(".oe-identity-member-roles").SubmitAsync(new EventArgs());
+        await page.Find(".lyra-identity-member-roles").SubmitAsync(new EventArgs());
 
         AssertAlert(page, IdentityMessages.Describe(IdentityErrorCodes.Forbidden));
-        Assert.Single(page.FindAll(".oe-identity-member-roles"));
-        await Button(page.Find(".oe-identity-member-roles"), "Cancel").ClickAsync(new MouseEventArgs());
-        Assert.Empty(page.FindAll(".oe-identity-member-roles"));
+        Assert.Single(page.FindAll(".lyra-identity-member-roles"));
+        await Button(page.Find(".lyra-identity-member-roles"), "Cancel").ClickAsync(new MouseEventArgs());
+        Assert.Empty(page.FindAll(".lyra-identity-member-roles"));
     }
 
     [Fact]
@@ -405,8 +405,8 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = RenderLoaded();
 
         Assert.Single(server.On(HttpMethod.Get, IdentityRoutes.Me));
-        Assert.Empty(page.FindAll("#oe-identity-new-organization"));
-        Assert.Empty(page.FindAll("#oe-identity-organization-name"));
+        Assert.Empty(page.FindAll("#lyra-identity-new-organization"));
+        Assert.Empty(page.FindAll("#lyra-identity-organization-name"));
     }
 
     [Fact]
@@ -416,7 +416,7 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = RenderLoaded();
 
         Assert.Single(server.On(HttpMethod.Get, IdentityRoutes.Me));
-        Assert.Empty(page.FindAll("#oe-identity-organization-name"));
+        Assert.Empty(page.FindAll("#lyra-identity-organization-name"));
     }
 
     [Fact]
@@ -425,8 +425,8 @@ public sealed class OrganizationsPageTests : BunitContext
         Serve();
         var page = RenderLoaded();
 
-        Assert.Equal("New organization", page.Find("#oe-identity-new-organization").TextContent);
-        Assert.NotNull(page.Find("#oe-identity-organization-name"));
+        Assert.Equal("New organization", page.Find("#lyra-identity-new-organization").TextContent);
+        Assert.NotNull(page.Find("#lyra-identity-organization-name"));
     }
 
     [Fact]
@@ -437,13 +437,13 @@ public sealed class OrganizationsPageTests : BunitContext
         var page = Render<Organizations>();
         page.WaitForAssertion(() => Assert.Equal("You belong to no organization yet.", page.Find("h1 + p").TextContent));
 
-        await page.Find("#oe-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "Initech" });
-        await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "Initech" });
+        await page.Find("#lyra-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Single(page.FindAll("tbody tr")));
         Assert.Equal("Initech", AdminPageServer.Body<CreateOrganizationRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Organizations))).Name);
         Assert.Equal(("Initech", "owner"), (page.Find("tbody td").TextContent, page.FindAll("tbody td")[1].TextContent));
-        Assert.Equal(string.Empty, page.Find("#oe-identity-organization-name").GetAttribute("value"));
+        Assert.Equal(string.Empty, page.Find("#lyra-identity-organization-name").GetAttribute("value"));
         Assert.Equal(2, server.Count($"GET {IdentityRoutes.Organizations}"));
     }
 
@@ -453,11 +453,11 @@ public sealed class OrganizationsPageTests : BunitContext
         var server = Serve(create: () => FakeIdentityServer.Problem(HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
         var page = RenderLoaded();
 
-        await page.Find("#oe-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "?" });
-        await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "?" });
+        await page.Find("#lyra-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
         AssertAlert(page, "A field is missing or malformed.");
-        Assert.Equal("?", page.Find("#oe-identity-organization-name").GetAttribute("value"));
+        Assert.Equal("?", page.Find("#lyra-identity-organization-name").GetAttribute("value"));
         Assert.Equal(1, server.Count($"GET {IdentityRoutes.Organizations}"));
     }
 
@@ -468,8 +468,8 @@ public sealed class OrganizationsPageTests : BunitContext
         Serve(list: () => ++lists == 1 ? null : FakeIdentityServer.Problem(HttpStatusCode.TooManyRequests, IdentityErrorCodes.TooManyRequests));
         var page = RenderLoaded();
 
-        await page.Find("#oe-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "Initech" });
-        await page.Find("#oe-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
+        await page.Find("#lyra-identity-organization-name").ChangeAsync(new ChangeEventArgs { Value = "Initech" });
+        await page.Find("#lyra-identity-organization-name").Closest("form")!.SubmitAsync(new EventArgs());
 
         AssertAlert(page, "Too many requests. Wait a moment and try again.");
         Assert.Equal(["Acme", "Globex"], page.FindAll("tbody tr").Select(row => row.Children[0].TextContent));
@@ -500,7 +500,7 @@ public sealed class OrganizationsPageTests : BunitContext
     {
         var page = RenderLoaded();
         await OpenMembersOfAcmeAsync(page);
-        page.WaitForElement("#oe-identity-member-email");
+        page.WaitForElement("#lyra-identity-member-email");
         return page;
     }
 
@@ -661,11 +661,11 @@ public sealed class OrganizationsPageTests : BunitContext
     }
 
     private static List<(string Label, bool Checked, bool ReadOnly)> RolesOffered(IRenderedComponent<Organizations> page) =>
-        [.. page.FindAll(".oe-identity-member-roles label").Select(label =>
+        [.. page.FindAll(".lyra-identity-member-roles label").Select(label =>
             (label.TextContent.Trim(), label.QuerySelector("input")!.HasAttribute("checked"), label.QuerySelector("input")!.HasAttribute("disabled")))];
 
     private static IElement RoleBox(IRenderedComponent<Organizations> page, int index) =>
-        page.FindAll(".oe-identity-member-roles input[type=checkbox]")[index];
+        page.FindAll(".lyra-identity-member-roles input[type=checkbox]")[index];
 
     private static string RolesRoute(OrganizationMembership organization) =>
         IdentityRoutes.OrganizationRoles.Replace("{organizationId}", organization.OrganizationId.ToString(), StringComparison.Ordinal);

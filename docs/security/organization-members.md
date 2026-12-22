@@ -50,7 +50,7 @@ What the package does about it: it keeps that question to people the application
   ordinary user cannot make itself a manager.
 - Adding a member by its address needs, on top of managing the organization, an administrator or an organization
   creator. Any other manager (an owner or manager someone else appointed, or the owner of an organization created before
-  2.0.0) gets the same 403 `forbidden` for every address, before the address is read; it changes the roles of the members
+  1.1.0) gets the same 403 `forbidden` for every address, before the address is read; it changes the roles of the members
   it already sees by their identifier (`PUT organizations/{organizationId}/members/{userId}/roles`), where a user who is
   not a member of that organization, existing or not, is the same 404.
 - An owner hands out only the roles whose permissions it holds in that organization, so it cannot hand out the

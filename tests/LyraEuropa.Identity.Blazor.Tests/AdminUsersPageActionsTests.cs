@@ -116,7 +116,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         await Pager(page, "Next").ClickAsync(new MouseEventArgs());
         page.WaitForAssertion(() => Assert.Contains($"GET {IdentityRoutes.Users}?skip=25&take=25", server.Queries));
 
-        await page.Find("#oe-identity-user-search").ChangeAsync(new ChangeEventArgs { Value = "ada lovelace" });
+        await page.Find("#lyra-identity-user-search").ChangeAsync(new ChangeEventArgs { Value = "ada lovelace" });
         await page.Find("form[role=search]").SubmitAsync(new EventArgs());
 
         page.WaitForAssertion(() => Assert.Contains($"GET {IdentityRoutes.Users}?skip=0&take=25&search=ada%20lovelace", server.Queries));
@@ -173,14 +173,14 @@ public sealed class AdminUsersPageActionsTests : BunitContext
 
         await Button(Row(page, "Ada"), "Roles").ClickAsync(new MouseEventArgs());
 
-        Assert.Equal("Application-wide role of Ada", page.WaitForElement("#oe-identity-user-roles").TextContent);
+        Assert.Equal("Application-wide role of Ada", page.WaitForElement("#lyra-identity-user-roles").TextContent);
         Assert.Equal(
             ["Choose a role", "Reader (notes.read)", "Editor (notes.read, notes.write)"],
-            page.FindAll("#oe-identity-user-role option").Select(option => option.TextContent));
+            page.FindAll("#lyra-identity-user-role option").Select(option => option.TextContent));
         Assert.True(RoleButton(page, "Give the role").HasAttribute("disabled"));
         Assert.True(RoleButton(page, "Take the role away").HasAttribute("disabled"));
 
-        await page.Find("#oe-identity-user-role").ChangeAsync(new ChangeEventArgs { Value = Editor.Id.ToString() });
+        await page.Find("#lyra-identity-user-role").ChangeAsync(new ChangeEventArgs { Value = Editor.Id.ToString() });
         await RoleButton(page, "Take the role away").ClickAsync(new MouseEventArgs());
 
         page.WaitForAssertion(() => Assert.Equal("Role taken away from ada@example.test.", page.Find("[role=status]").TextContent));
@@ -195,7 +195,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         Serve(pendingAssign: answer.Task);
         var page = Opened();
         await Button(Row(page, "Bob"), "Roles").ClickAsync(new MouseEventArgs());
-        await page.Find("#oe-identity-user-role").ChangeAsync(new ChangeEventArgs { Value = Reader.Id.ToString() });
+        await page.Find("#lyra-identity-user-role").ChangeAsync(new ChangeEventArgs { Value = Reader.Id.ToString() });
         Assert.False(RoleButton(page, "Give the role").HasAttribute("disabled"));
 
         var pending = RoleButton(page, "Give the role").ClickAsync(new MouseEventArgs());
@@ -220,7 +220,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
         AssertAlert(page, "You do not have access to this action.");
         await Button(Row(page, "Ada"), "Roles").ClickAsync(new MouseEventArgs());
 
-        Assert.Empty(page.FindAll("#oe-identity-user-roles"));
+        Assert.Empty(page.FindAll("#lyra-identity-user-roles"));
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class AdminUsersPageActionsTests : BunitContext
     private static IElement Pager(IRenderedComponent<AdminUsers> page, string text) => Button(page.Find("nav"), text);
 
     private static IElement RoleButton(IRenderedComponent<AdminUsers> page, string text) =>
-        Button(page.Find("section[aria-labelledby=oe-identity-user-roles]"), text);
+        Button(page.Find("section[aria-labelledby=lyra-identity-user-roles]"), text);
 
     private static string UserRoute(string template, UserSummary user) =>
         template.Replace("{userId}", user.Id.ToString(), StringComparison.Ordinal);

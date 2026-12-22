@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = IdentityClientPolicies.Administrator)]
 @inject IdentityAdminClient Admin
 
-<section class="oe-identity oe-identity-admin-roles">
+<section class="lyra-identity lyra-identity-admin-roles">
     <h1>Roles</h1>
 
     @if (_roles is not null)
@@ -31,12 +31,12 @@
         </table>
     }
 
-    <section aria-labelledby="oe-identity-role-form">
-        <h2 id="oe-identity-role-form">@(_editing is null ? "New role" : $"Edit {_editing.Name}")</h2>
+    <section aria-labelledby="lyra-identity-role-form">
+        <h2 id="lyra-identity-role-form">@(_editing is null ? "New role" : $"Edit {_editing.Name}")</h2>
         <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
             <p>
-                <label for="oe-identity-role-name">Name</label>
-                <input id="oe-identity-role-name" required @bind="_name" />
+                <label for="lyra-identity-role-name">Name</label>
+                <input id="lyra-identity-role-name" required @bind="_name" />
             </p>
             @if (_permissions is not null)
             {

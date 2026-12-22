@@ -8,8 +8,8 @@ button { padding: 0.45rem 0.9rem; border: 0; border-radius: 0.25rem; background:
 button[disabled] { opacity: 0.6; }
 [role=alert] { color: #a61b1b; }
 [role=status] { color: #186a3b; }
-.oe-identity-impersonation-banner { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; max-width: 52rem; margin: 1rem auto 0; padding: 0.75rem 1.5rem; background: #fff4d6; border: 1px solid #c99a2e; border-radius: 0.5rem; }
-.oe-identity-impersonation-banner [role=status] { margin: 0; color: #5c4400; }
+.lyra-identity-impersonation-banner { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; max-width: 52rem; margin: 1rem auto 0; padding: 0.75rem 1.5rem; background: #fff4d6; border: 1px solid #c99a2e; border-radius: 0.5rem; }
+.lyra-identity-impersonation-banner [role=status] { margin: 0; color: #5c4400; }
 textarea { display: block; min-width: 18rem; min-height: 4rem; padding: 0.4rem 0.5rem; border: 1px solid #9aa5b1; border-radius: 0.25rem; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid #e4e7eb; }

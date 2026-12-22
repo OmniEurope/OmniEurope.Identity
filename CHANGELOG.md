@@ -1,11 +1,120 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows Keep a Changelog and the
-project uses Semantic Versioning.
+All notable changes to this project are documented here. The format follows Keep a Changelog. Version numbers stay in
+the 1.x series, so a minor version can contain changes that need action: its "Upgrading from" and "Breaking" sections
+name them.
 
-## [2.0.0]
+## [1.1.0]
 
-### Upgrading from 1.0.0
+This minor version contains changes that need action: read "Which 1.0.0 you have" and "Breaking" below before
+upgrading.
+
+### Which 1.0.0 you have
+
+Two different versions are called 1.0.0:
+
+- **`OmniEurope.Identity` 1.0.0**, under the former package names: follow "Upgrading from OmniEurope.Identity 1.0.0" first,
+  then "Upgrading from LyraEuropa.Identity 1.0.0". It **needs a migration**.
+- **`LyraEuropa.Identity` 1.0.0**, under the present names: follow only "Upgrading from LyraEuropa.Identity 1.0.0". It needs no
+  migration.
+
+In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version. In the sections after it, it means both.
+
+### Upgrading from OmniEurope.Identity 1.0.0
+
+1. **Replace the packages**, on the server and the client together. The new ones have other identifiers, so remove the old
+   references: updating them does not lead here.
+
+   | Remove | Add |
+   | --- | --- |
+   | `OmniEurope.Identity` 1.0.0 | `LyraEuropa.Identity` 1.1.0 |
+   | `OmniEurope.Identity.Blazor` 1.0.0 | `LyraEuropa.Identity.Blazor` 1.1.0 |
+   | `OmniEurope.Identity.Contracts` 1.0.0 | `LyraEuropa.Identity.Contracts` 1.1.0 |
+
+   The `Microsoft.EntityFrameworkCore`, `Microsoft.AspNetCore.*` and `Microsoft.Extensions.Http` packages the project references
+   itself must be at least 10.0.16 on .NET 10 and 11.0.1 on .NET 11: with an older one of those the new packages use, the restore
+   stops on NU1605.
+2. **Rename in the code.** The namespaces `OmniEurope.Identity`, `.Contracts`, `.Data`, `.Blazor`, `.Blazor.Components` and
+   `.Blazor.Pages` become `LyraEuropa.Identity` and the same endings. Every type or method with `Omni` in its name has `Lyra`
+   instead; the others (`IdentitySession`, `IIdentityEmailSender`, `IdentityRoutes`...) keep their name. Two methods also change
+   namespace:
+
+   | 1.0.0 | 1.1.0 | Namespace in 1.1.0 |
+   | --- | --- | --- |
+   | `AddOmniIdentity` | `AddLyraIdentity` | **`LyraEuropa.Identity.DependencyInjection`** |
+   | `MapOmniIdentity` | `MapLyraIdentity` | **`LyraEuropa.Identity.Routing`** |
+   | `ApplyOmniIdentityModel` | `ApplyLyraIdentityModel` | `LyraEuropa.Identity.Data` |
+   | `AddOmniIdentityClient` | `AddLyraIdentityClient` | `LyraEuropa.Identity.Blazor` |
+   | `AddOmniIdentityBearer` | `AddLyraIdentityBearer` | `LyraEuropa.Identity.Blazor` |
+   | `OmniIdentityOptions`, `OmniIdentityDefaults` | `LyraIdentityOptions`, `LyraIdentityDefaults` | `LyraEuropa.Identity` |
+   | `OmniIdentityClientOptions` | `LyraIdentityClientOptions` | `LyraEuropa.Identity.Blazor` |
+   | `OmniIdentityDbContext` | `LyraIdentityDbContext` | `LyraEuropa.Identity.Data` |
+   | `OmniUser`, `OmniUserToken`, `OmniUserRole`, `OmniSession`, `OmniRefreshToken`, `OmniRecoveryCode`, `OmniRole`, `OmniRolePermission`, `OmniOrganization`, `OmniOrganizationMember`, `OmniResourceGrant` | `LyraUser`, `LyraUserToken` and so on | `LyraEuropa.Identity.Data` |
+
+   Do not replace `OmniEurope.Identity` where it is a value your configuration gives to `Jwt.Issuer` or `Jwt.Audience`: the
+   tokens in use and the services that check them expect it.
+3. **Rename the names written as text.** The compiler does not see them. On the server, a request that needs the old scheme or
+   policy fails with a 500; in the browser, the old policy name throws when a page asks for it, and an HTTP client asked for by its
+   old name is a plain one, without the access token or the browser credentials:
+
+   | Name | 1.0.0 | 1.1.0 |
+   | --- | --- | --- |
+   | Authentication scheme (`LyraIdentityDefaults.AuthenticationScheme`) | `OmniIdentity` | `LyraIdentity` |
+   | Policy (`LyraIdentityDefaults.SignedInPolicy`) | `OmniIdentity.SignedIn` | `LyraIdentity.SignedIn` |
+   | Policy (`LyraIdentityDefaults.AdministratorPolicy`, `IdentityClientPolicies.Administrator`) | `OmniIdentity.Administrator` | `LyraIdentity.Administrator` |
+   | HTTP client (`IdentityHttpClients.Session`) | `OmniEurope.Identity.Session` | `LyraEuropa.Identity.Session` |
+   | HTTP client (`IdentityHttpClients.Authorized`) | `OmniEurope.Identity.Authorized` | `LyraEuropa.Identity.Authorized` |
+
+   In the browser, `AuthenticationType` of the signed-in identity is `LyraIdentity` instead of `OmniIdentity`.
+4. **Options.** All of them keep their name and default, except:
+   - `Organizations.AnyUserCanCreate` (true by default) is removed: see steps 1, 2 and 4 of the next section.
+   - `TwoFactor.Issuer`, the name shown in the authenticator application, is `LyraEuropa.Identity` by default instead of
+     `OmniEurope.Identity`. Only an authenticator set up after the upgrade shows it; the entries people have keep their name and
+     their codes. Set the option to the name of your application.
+   - New, with nothing to set: `Organizations.CreatorRoleName` (`OrganizationCreator`), `Impersonation.Enabled` (false),
+     `Impersonation.AllowOrganizationManagers` (false) and `Impersonation.Duration` (30 minutes).
+5. **Add the migration, and apply it before the new version answers its first request.** One table is new,
+   `identity_impersonations` (with your `TablePrefix` in place of `identity_`), with three indexes: on `SessionId`, on
+   `OrganizationId` and `StartedAt`, and on `StartedAt`. **It is needed even with impersonation off**: every sign-in, every renewal
+   and every request with an access token reads it. Without it the host starts, then these answer 500 (`no such table` on SQLite),
+   and a browser that tries to renew its session meanwhile loses it: its user signs in again.
+   - With migrations, after steps 1 to 4: `dotnet ef migrations add LyraIdentity110`. It creates that table and its indexes, and
+     changes nothing else in the identity tables. Then apply it as usual. 1.0.0 ignores the table, so it can be created while 1.0.0
+     still runs. The entity names written as text in the migrations you have (`"OmniEurope.Identity.Data.OmniUser"`) can stay.
+   - With the ready-made context, first replace `OmniEurope.Identity.Data` in the `using` lines and `OmniIdentityDbContext` in the
+     existing migration files and in the snapshot, and rename the file `OmniIdentityDbContextModelSnapshot.cs` to
+     `LyraIdentityDbContextModelSnapshot.cs`. Under its old name, the tool writes a second snapshot and the project no longer
+     compiles.
+   - With `EnsureCreated`, nothing adds a table to a database that exists: take the `CREATE TABLE` and the three `CREATE INDEX` of
+     `identity_impersonations` from `dotnet ef dbcontext script` (or `Database.GenerateCreateScript()`) and run them.
+6. **Answers that changed**, for clients other than `LyraEuropa.Identity.Blazor`:
+   - `POST session/refresh` without a session cookie (an anonymous visitor) answers **204** with no body instead of 401
+     `session_expired`. A cookie the server refuses still answers 401. The 1.0.0 client does not know the 204 and fails on it
+     (`JsonException`): deploy the client with the server; a page opened before needs a reload.
+   - `POST organizations/{organizationId}/members` answers **204** with no body instead of 200 with the member, and the same 204
+     instead of 404 `not_found` for an address without an account, or not confirmed when confirmation is required.
+     `IdentityOrganizationClient.AddMemberAsync` returns `IdentityCallResult`, without a value: read the member with
+     `ListMembersAsync`.
+   - Every answer of the identity routes carries `Cache-Control: no-store`.
+7. **An owner role that is not one.** With organizations on, the host refuses to start when no owner role exists yet and another
+   role already has the name `Organizations.OwnerRoleName` (`Owner`): the message says which role to rename.
+8. **Continue with the next section**, except its step 5: every other step applies to `OmniEurope.Identity` 1.0.0 too.
+
+**What does not change**, so nobody has to sign in or set an authenticator up again when the table is there first:
+
+- **Sessions**: the cookie (`oe_identity_session`, its path and its attributes) and the stored hashes are the same. A browser signed
+  in on 1.0.0 renews its session on 1.1.0.
+- **Access tokens**: the claims (`oe_admin` included), the default issuer and audience (`OmniEurope.Identity`) and the signature are
+  the same. With the same `Jwt.SigningKey`, a token of 1.0.0 is accepted until it expires.
+- **Authenticators and recovery codes**: the Data Protection purposes (`OmniEurope.Identity.TwoFactorSecret.v1` and
+  `OmniEurope.Identity.RecoveryCodeKey.v1`) are the same, so the stored secrets still open **with the same key ring and the same
+  application name**. ASP.NET Core takes that name from the content root path unless `SetApplicationName` gives it: do not move or
+  rename the folder of the host in the same upgrade without setting the name to the old path.
+- **Passwords**: the hash format is the same.
+- **Tables**: the prefix `identity_`, and the names, columns and indexes of the existing tables.
+- **Addresses**: the prefix `/api/identity`, the routes, the paths of the pages and the error codes of 1.0.0 are all there.
+
+### Upgrading from LyraEuropa.Identity 1.0.0
 
 1. **Who loses the right to create.** Every user who is neither an administrator nor an organization creator can no
    longer create an organization (403 `forbidden`), and the owners and managers of existing organizations can no longer
@@ -18,8 +127,9 @@ project uses Semantic Versioning.
    complete list of roles (`IdentityOrganizationClient.SetMemberRolesAsync`).
 4. **Remove `Organizations:AnyUserCanCreate` from the configuration.** Code that sets the option no longer compiles, but
    a key left in a settings file or an environment variable is ignored without any message: creation stays restricted.
-5. **No migration.** The tables, columns and indexes are those of 1.0.0. Rows an earlier version wrote during a race need
-   no cleaning: a role assignment repeated for the same user, role and organization reads as one and is removed with its
+5. **No migration from `LyraEuropa.Identity` 1.0.0.** The tables, columns and indexes are the same. (From
+   `OmniEurope.Identity` 1.0.0, a table is missing: see step 5 of the previous section.) Rows an earlier version wrote during a
+   race need no cleaning: a role assignment repeated for the same user, role and organization reads as one and is removed with its
    copies, and an owner role left by someone who is no longer a member no longer counts as an owner. An organization that
    lost its last member that way gets a new owner from an administrator.
 6. **Clients that read the error of a role save** get 409 `role_name_taken` for a taken name, where they got 400
@@ -42,6 +152,8 @@ project uses Semantic Versioning.
 11. **Check who is administrator** when `BootstrapAdministrators` lists an address with letters outside ASCII: 1.0.0 also gave the
     flag to the account of an address that only shares its upper case (`νίκοσ` for `νίκος`). The upgrade leaves the flags already
     given as they are.
+12. **A host that styles or selects the pages** replaces `oe-identity` with `lyra-identity` in its style sheets, scripts and
+    browser tests (see Renamed). Nothing reports an old selector: it just stops matching.
 
 ### Breaking
 
@@ -61,12 +173,28 @@ project uses Semantic Versioning.
   `Organizations.OwnerRoleName`, stops the start.
 - A confirmation or password reset link is refused (400 `invalid_token`) once the address of the account is no longer the
   one it was sent to, and so is a link sent by 1.0.0.
+- The CSS classes, element ids and form names of the client pages change their prefix (see Renamed).
+
+### Renamed
+
+- The pages and components of `LyraEuropa.Identity.Blazor` use `lyra-identity` where 1.0.0 used `oe-identity`: the CSS
+  classes (`lyra-identity`, `lyra-identity-login`, `lyra-identity-impersonation-banner` and the others), the element ids
+  (`lyra-identity-email`, `lyra-identity-members` and the others, with the `for` and `aria-labelledby` attributes that
+  point to them) and the form names. What follows the prefix does not change. A host that overrides these classes, or
+  selects the classes or the ids from a script or a browser test, renames them there the same way.
+- Names that stored data, tokens and sessions depend on keep the form they have in both 1.0.0 versions, with nothing to do: the
+  session cookie `oe_identity_session`, the claims `oe_admin` and `oe_imp` (`oe_imp` came with
+  `LyraEuropa.Identity` 1.0.0), the default token issuer and audience `OmniEurope.Identity`, and the Data Protection purposes
+  `OmniEurope.Identity.TwoFactorSecret.v1` and `OmniEurope.Identity.RecoveryCodeKey.v1`.
 
 ### Added
 
-- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form.
+- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form, and the
+  sentences of `already_member`, `last_administrator` and `role_name_taken` in `IdentityMessages.Describe`.
 - The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
-  with the built-in permission `identity.organization.create`; it counts only when given application-wide.
+  with the built-in permission `identity.organization.create` (`IdentityPermissions.CreateOrganization`); it counts only
+  when given application-wide. A role that already uses the name is left as it is, and the startup logs a warning when it
+  does not carry the permission.
 - `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
   `UserProfile.CanCreateOrganizations`.
 - `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
@@ -141,6 +269,8 @@ project uses Semantic Versioning.
   see Known limitations in the README.
 - The administrator flag of a bootstrap address is given by one conditional statement: a sign-in, a confirmation, a
   password reset or a startup running while an administrator removes the flag no longer gives it back.
+- Adding a member first deletes the roles and resource grants an earlier version left behind for that user in the
+  organization: they do not come back with the new membership.
 
 ### Fixed
 
@@ -162,12 +292,16 @@ project uses Semantic Versioning.
 
 - The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
   (what goes with the row, what stays, and which checks it must make itself) or changes its address, and what a collation
-  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account.
+  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account,
+  which letters a domain name treats as one while the package does not, and when the startup names an account refused as a
+  bootstrap administrator.
+- The threat models under `docs/security/` cover the organization creator role, adding a member by address and changing
+  roles.
 
 ## [1.0.0]
 
-Formerly OmniEurope.Identity. The packages are renamed LyraEuropa.Identity, LyraEuropa.Identity.Blazor and
-LyraEuropa.Identity.Contracts, and their version restarts at 1.0.0.
+`LyraEuropa.Identity` 1.0.0, formerly OmniEurope.Identity. The packages are renamed LyraEuropa.Identity,
+LyraEuropa.Identity.Blazor and LyraEuropa.Identity.Contracts, and their version restarts at 1.0.0.
 
 ### Added
 
@@ -184,8 +318,9 @@ LyraEuropa.Identity.Contracts, and their version restarts at 1.0.0.
   less or equal rights; a member who manages an organization can too, as a member of that organization, only when the
   host also turns `Impersonation.AllowOrganizationManagers` on (off by default). The impersonation token carries the
   actor in the RFC 8693 `act` claim; the policy is checked on the server at the start and at every renewal; every
-  impersonation is written to the `impersonations` table. `RequireNoImpersonation()` marks a host route as refused
-  while viewing as someone. See the README and `docs/security/impersonation-threat-model.md`.
+  impersonation is written to the `identity_impersonations` table, which `OmniEurope.Identity` 1.0.0 did not have.
+  `RequireNoImpersonation()` marks a host route as refused while viewing as someone. See the README and
+  `docs/security/impersonation-threat-model.md`.
 - Demo host and WebAssembly client under `samples/`.
 - Coverage and CRAP gates in the CI: every line and branch of the shipped assemblies is covered, except one justified
   gap listed in `eng/coverage-exceptions.json`, and no method scores above 30.

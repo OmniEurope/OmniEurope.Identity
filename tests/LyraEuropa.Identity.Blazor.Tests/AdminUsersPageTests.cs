@@ -53,7 +53,7 @@ public sealed class AdminUsersPageTests : BunitContext
         var page = Render<AdminUsers>();
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         page.FindAll("tbody tr")[1].QuerySelectorAll("button").Single(button => button.TextContent == "Roles").Click();
-        page.WaitForElement("#oe-identity-user-role").Change(Reader.Id.ToString());
+        page.WaitForElement("#lyra-identity-user-role").Change(Reader.Id.ToString());
         return page;
     }
 

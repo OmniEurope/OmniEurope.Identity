@@ -20,7 +20,7 @@ public sealed class AdminRolesPageTests : BunitContext
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
         var rows = page.FindAll("tbody tr").Select(row => (row.Children[0].TextContent, row.Children[1].TextContent)).ToList();
         Assert.Equal([("Reader", "notes.read"), ("Editor", "notes.read, notes.write")], rows);
-        Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent);
+        Assert.Equal("New role", page.Find("#lyra-identity-role-form").TextContent);
         Assert.Equal(["notes.read", "notes.write"], page.FindAll("fieldset label").Select(label => label.TextContent.Trim()));
         Assert.All(page.FindAll("fieldset input"), box => Assert.False(box.HasAttribute("checked")));
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Cancel");
@@ -33,7 +33,7 @@ public sealed class AdminRolesPageTests : BunitContext
         var server = Serve();
         var page = RenderLoaded();
 
-        await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
+        await page.Find("#lyra-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
         await Check(page, "notes.write", true);
         await Check(page, "notes.read", true);
         await Check(page, "notes.read", false);
@@ -44,7 +44,7 @@ public sealed class AdminRolesPageTests : BunitContext
         var sent = AdminPageServer.Body<SaveRoleRequest>(Assert.Single(server.On(HttpMethod.Post, IdentityRoutes.Roles)));
         Assert.Equal("Writer", sent.Name);
         Assert.Equal(["notes.read", "notes.write"], sent.Permissions);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-role-name").GetAttribute("value"));
+        Assert.Equal(string.Empty, page.Find("#lyra-identity-role-name").GetAttribute("value"));
         Assert.All(page.FindAll("fieldset input"), box => Assert.False(box.HasAttribute("checked")));
         Assert.Equal(2, server.Count($"GET {IdentityRoutes.Roles}"));
         Assert.Empty(page.FindAll("[role=alert]"));
@@ -56,7 +56,7 @@ public sealed class AdminRolesPageTests : BunitContext
         var server = Serve();
         var page = RenderLoaded();
 
-        await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Nobody" });
+        await page.Find("#lyra-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Nobody" });
         await Check(page, "notes.write", true);
         await Check(page, "notes.write", false);
         // A change event that carries no boolean (not a checkbox answer) counts as unchecked.
@@ -75,16 +75,16 @@ public sealed class AdminRolesPageTests : BunitContext
 
         await ClickRowButtonAsync(page, "Editor", "Edit");
 
-        Assert.Equal("Edit Editor", page.Find("#oe-identity-role-form").TextContent);
-        Assert.Equal("Editor", page.Find("#oe-identity-role-name").GetAttribute("value"));
+        Assert.Equal("Edit Editor", page.Find("#lyra-identity-role-form").TextContent);
+        Assert.Equal("Editor", page.Find("#lyra-identity-role-name").GetAttribute("value"));
         Assert.True(Box(page, "notes.read").HasAttribute("checked"));
         Assert.True(Box(page, "notes.write").HasAttribute("checked"));
 
         await Check(page, "notes.write", false);
-        await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Proofreader" });
+        await page.Find("#lyra-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Proofreader" });
         await page.Find("form").SubmitAsync(new EventArgs());
 
-        page.WaitForAssertion(() => Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent));
+        page.WaitForAssertion(() => Assert.Equal("New role", page.Find("#lyra-identity-role-form").TextContent));
         var sent = Assert.Single(server.On(HttpMethod.Put, Route(Editor)));
         Assert.Equal("Proofreader", AdminPageServer.Body<SaveRoleRequest>(sent).Name);
         Assert.Equal(["notes.read"], AdminPageServer.Body<SaveRoleRequest>(sent).Permissions);
@@ -101,8 +101,8 @@ public sealed class AdminRolesPageTests : BunitContext
 
         await page.FindAll("button").Single(button => button.TextContent == "Cancel").ClickAsync(new MouseEventArgs());
 
-        Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent);
-        Assert.Equal(string.Empty, page.Find("#oe-identity-role-name").GetAttribute("value"));
+        Assert.Equal("New role", page.Find("#lyra-identity-role-form").TextContent);
+        Assert.Equal(string.Empty, page.Find("#lyra-identity-role-name").GetAttribute("value"));
         Assert.False(Box(page, "notes.read").HasAttribute("checked"));
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Cancel");
     }
@@ -117,8 +117,8 @@ public sealed class AdminRolesPageTests : BunitContext
         await page.Find("form").SubmitAsync(new EventArgs());
 
         AssertAlert(page, "A field is missing or malformed.");
-        Assert.Equal("Edit Reader", page.Find("#oe-identity-role-form").TextContent);
-        Assert.Equal("Reader", page.Find("#oe-identity-role-name").GetAttribute("value"));
+        Assert.Equal("Edit Reader", page.Find("#lyra-identity-role-form").TextContent);
+        Assert.Equal("Reader", page.Find("#lyra-identity-role-name").GetAttribute("value"));
         Assert.Equal(1, server.Count($"GET {IdentityRoutes.Roles}"));
         Assert.Null(page.Find("button[type=submit]").GetAttribute("disabled"));
     }
@@ -129,7 +129,7 @@ public sealed class AdminRolesPageTests : BunitContext
         var answer = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         Serve(pendingSave: answer.Task);
         var page = RenderLoaded();
-        await page.Find("#oe-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
+        await page.Find("#lyra-identity-role-name").ChangeAsync(new ChangeEventArgs { Value = "Writer" });
 
         var pending = page.Find("form").SubmitAsync(new EventArgs());
 
@@ -194,7 +194,7 @@ public sealed class AdminRolesPageTests : BunitContext
         AssertAlert(page, "You do not have access to this action.");
         Assert.Empty(page.FindAll("table"));
         Assert.Empty(page.FindAll("fieldset"));
-        Assert.Equal("New role", page.Find("#oe-identity-role-form").TextContent);
+        Assert.Equal("New role", page.Find("#lyra-identity-role-form").TextContent);
     }
 
     private static IElement Box(IRenderedComponent<AdminRoles> page, string permission) =>
