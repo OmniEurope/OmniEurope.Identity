@@ -50,7 +50,8 @@ public sealed class LyraIdentityOptions
     /// password reset, sign-in and startup. Each account is promoted at most once (<see cref="LyraUser.BootstrapAppliedAt"/>), so removing
     /// the administrator flag afterwards is final. The host refuses to start with addresses here while registration is open and e-mail
     /// confirmation is not required; with registration closed, an account the application creates itself must have
-    /// <see cref="LyraUser.EmailConfirmed"/> set to be promoted.
+    /// <see cref="LyraUser.EmailConfirmed"/> set to be promoted. The address of the account must be the listed one, case ignored: letters
+    /// that only share an upper case (the Greek final sigma and sigma) are different. In capitals, a letter stands for its ordinary small form.
     /// </summary>
     public IList<string> BootstrapAdministrators { get; } = [];
 

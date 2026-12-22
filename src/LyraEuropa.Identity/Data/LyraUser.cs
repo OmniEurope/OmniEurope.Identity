@@ -9,7 +9,10 @@ public sealed class LyraUser
     /// <summary>E-mail address as the user typed it, used to sign in.</summary>
     public string Email { get; set; } = string.Empty;
 
-    /// <summary>Upper-case form of <see cref="Email"/>, unique, used for lookups.</summary>
+    /// <summary>
+    /// <see cref="Email"/> trimmed, in invariant upper case, unique; a character outside ASCII whose upper case is an ASCII letter (the long
+    /// s, U+017F) is kept as it is. Every lookup compares it exactly, so an application that writes it itself writes this very form.
+    /// </summary>
     public string NormalizedEmail { get; set; } = string.Empty;
 
     /// <summary>Name shown to other users.</summary>

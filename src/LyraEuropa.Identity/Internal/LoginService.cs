@@ -39,7 +39,7 @@ internal sealed class LoginService(
         }
 
         var normalized = InputRules.NormalizeEmail(request.Email);
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        var user = await IdentityDb.FindByAddressAsync(db.Users, normalized, cancellationToken).ConfigureAwait(false);
         if (user?.PasswordHash is null)
         {
             hasher.VerifyHashedPassword(DummyHash(), request.Password);
@@ -97,7 +97,7 @@ internal sealed class LoginService(
 
     private async Task<Outcome<LoginStep>> TwoFactorSerializedAsync(LyraUserToken token, string? code, CancellationToken cancellationToken)
     {
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == token.UserId, cancellationToken).ConfigureAwait(false);
+        var user = await db.ReadUserAsync(token.UserId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return IdentityErrors.InvalidToken;

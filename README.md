@@ -54,9 +54,11 @@ creators. See [CHANGELOG.md](CHANGELOG.md).
   second steps are written together, or not at all when the request is interrupted. A sign-in, a second step, a rehash,
   another password change, or turning the authenticator on or off, checked against the old password at the same moment
   is refused, or its session is closed by the change.
+- **A confirmation is one change** too: using the link, confirming the address and promoting a bootstrap address are
+  written together, or not at all when the request is interrupted, and the link then stays usable.
 - **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
-  an expiry. Asking for a link never reveals whether an account exists, and neither does registering while e-mail
-  confirmation is required (see Registration).
+  an expiry. A link works only while the account still has the address it was sent to. Asking for a link never reveals
+  whether an account exists, and neither does registering while e-mail confirmation is required (see Registration).
 - **Two-factor sign-in** with an authenticator application (TOTP, RFC 6238), optional per user, with single-use
   recovery codes stored as keyed hashes. A code is refused when it was already used in its time step.
 - **Organizations**: the organization a request works in is sent in a header and checked against the user's
@@ -95,7 +97,10 @@ app.MapGet("/projects", ListProjects).RequireIdentityPermission("project.read");
 
 The host refuses to start when the signing key is missing or shorter than 32 bytes, when e-mail confirmation is
 `Required` without an `IIdentityEmailSender`, when a sender is registered without `Email.PublicBaseUrl`, or when
-`BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required.
+`BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required. With organizations
+on, it also refuses an `Organizations.CreatorRoleName` that is blank, has a leading or trailing space, has more than 100
+characters or equals `Organizations.OwnerRoleName`: an application whose owner role is named `OrganizationCreator` gives
+the creator role another name.
 
 `POST register` answers depend on e-mail confirmation:
 
@@ -119,6 +124,34 @@ removed. Because whoever registers an address first owns the account, the list n
 (an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
 with registration closed, an account the application creates itself must have `EmailConfirmed` set to be promoted.
 
+The address of the account must be the listed one, spaces around it and case ignored: both have the same invariant upper
+case (as in "Changing an address") **and** the same invariant lower case. The upper case alone is not enough, because distinct
+letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma), and so are
+addresses that differ by `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
+letter and its capital, and the three forms of the digraphs `Ǆ`, `Ǉ`, `Ǌ` and `Ǳ` (`Ǆ`, `ǅ`, `ǆ`).
+
+List the address as the account writes it. In capitals, a letter stands for its ordinary small form: `ΝΊΚΟΣ` promotes
+`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. When a confirmed account is refused only for its letters,
+the startup logs a warning with the identifier of the account, not its address.
+
+### Changing an address
+
+No route changes the address of an account: an application that needs it writes the row itself, in one statement or one
+save:
+
+- `Email`, the new address, and `NormalizedEmail`, the same trimmed and in invariant upper case
+  (`email.Trim().ToUpperInvariant()`), except that a long s (`ſ`, U+017F) stays as it is where `ToUpperInvariant` writes an
+  ASCII `S`: sign-in, links, member additions and `BootstrapAdministrators` look for the second one and check that the first
+  one gives it. An account whose two columns disagree uses neither address;
+- `EmailConfirmed` to false, unless the application proved the new address itself: the package cannot know it changed, and a
+  confirmed account whose new address is listed in `BootstrapAdministrators` becomes administrator at its next sign-in or at
+  the next startup.
+
+The links sent to the previous address then answer 400 `invalid_token`, reset links included: they prove a mailbox the
+account no longer uses. This includes a new address that only shares the upper case of the previous one (`νίκος` for `νίκοσ`,
+or for `ΝΊΚΟΣ`); a change of case alone keeps the links, by the rule of "Bootstrap administrators". `POST email/resend` sends a
+confirmation link to the new one. The open sessions stay open.
+
 ### Database
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
@@ -133,10 +166,19 @@ with its own level). What they give depends on the provider:
 
 | Provider | Changes that lock a row first | Impersonation policy | Run by this project |
 | --- | --- | --- | --- |
-| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
+| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
 | SQLite | One after the other (one writing transaction at a time) | Reads one state of the database | The test suite |
 | SQL Server | One after the other, by its documented row locks. Without `READ_COMMITTED_SNAPSHOT`, a read waits for a row being written, so two changes can deadlock: the server fails one of them (error 1205), a 500 unless an execution strategy retries it | **May mix two states**: repeatable read only locks the rows already read, so a role or a permission added during the check can be missed (see Known limitations) | No |
 | MySQL, MariaDB (InnoDB) | One after the other, by their documented row locks | Reads one state, by their documented snapshot | No |
+
+The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
+ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
+one. Case is ignored (see Known limitations for the letters that share an upper case, and Bootstrap administrators for the
+stricter rule there, which the links and the addition of a member follow too), and no character outside ASCII counts as an
+ASCII one: `boſſ@example.com`, written with the long s (U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
+address it takes for a registered one cannot be registered, and is answered like a known address, without any e-mail. Role
+names follow the index too (409 `role_name_taken`); they give no right, the permissions of the role do. The database compares
+the permission keys and the resource types and identifiers: see Known limitations.
 
 ### Sessions
 
@@ -271,7 +313,10 @@ reset link), the request is refused like any wrong password (400 `invalid_creden
 ### Two-factor
 
 - Turning the authenticator on needs the current password (a wrong one counts toward the lockout) and a first code;
-  turning it off needs the password.
+  turning it off needs the password. Setting it up (a new secret, not in use yet) needs no password and is refused while
+  the authenticator is on, also when another session turns it on at the same moment: a session alone never replaces the
+  secret in use. Of two requests that turn it on at the same moment, the second is refused, and the recovery codes
+  answered to the first stay valid.
 - Ten recovery codes of 16 characters (80 bits, four groups of four) are shown once. Each is stored as HMAC-SHA256
   over the user identifier and the code, keyed with 32 random bytes drawn for that user and kept encrypted with Data
   Protection: a database copy alone does not allow guesses to be tested offline, and the same code never hashes the
@@ -292,10 +337,15 @@ assignments and resource grants. A role name is unique: creating a role with a t
 recovery codes and closes the user's sessions. An administrator never disables, removes the flag of, or resets the
 authenticator of their own account through these routes.
 
-The application keeps at least one active administrator, that is an enabled account with the administrator flag: removing
-the flag of the last one, or disabling it, is 409 `last_administrator` and changes nothing. Since nobody acts on their own
-account, this happens when two administrators act on each other at the same moment: the first change passes, the second
-is refused. The rule covers these routes only, not an account the application changes or deletes in the database itself.
+The application keeps at least one administrator who can sign in: an enabled account with the administrator flag, a
+password and, when e-mail confirmation is required, a confirmed address. Removing the flag of an enabled administrator, or
+disabling it, while no other one can sign in is 409 `last_administrator` and changes nothing. Since nobody acts on their
+own account, this happens when two administrators act on each other at the same moment (the first change passes, the second
+is refused), or when the administrator who asks could not sign in again (confirmation was turned on while its session was
+open): it confirms its address first. A lockout ends by itself, so a locked administrator counts. So does an administrator
+whose authenticator can no longer be read (lost Data Protection keys), although it cannot finish signing in: the account row
+does not tell. After such a loss, reset the authenticators (`DELETE admin/users/{userId}/two-factor`) before removing an
+administrator. The rule covers these routes only, not an account the application changes or deletes in the database itself.
 
 ### Deleting a user
 
@@ -304,8 +354,8 @@ everything else. An application that must delete an account does it itself, in t
 
 1. Remove the user from each of their organizations (`DELETE organizations/{organizationId}/members/{userId}`). The last
    owner is 409 `last_owner`: give the organization another owner first.
-2. Take the administrator flag away (`DELETE admin/users/{userId}/administrator`; 409 `last_administrator` for the last
-   active one).
+2. Take the administrator flag away (`DELETE admin/users/{userId}/administrator`; 409 `last_administrator` when no
+   other one can sign in).
 3. Disable the account (`POST admin/users/{userId}/disable`): its sessions close, and the impersonations it runs end in the
    audit trail.
 4. Delete or anonymize the application's own data about the user, then the row, only if the first three steps still hold:
@@ -526,6 +576,12 @@ gate expects exactly one report per test project.
 - Registering a known address sends its owner a password reset link: the volume is bounded by the rate limit of the
   registration route.
 - `locked_out` is answered only for an existing account.
+- Two addresses that have the same upper case cannot both have an account, even when they are two mailboxes: `νίκος@example.com`
+  and `νίκοσ@example.com`, or an address with `μ` and the same with the micro sign `µ`. The first one registered keeps the account.
+  Registering the second is refused like any known address, and signing in or asking for a link with it reaches the first
+  account: its password is still needed, and the links go to the mailbox of that account, never to the address typed. Adding a
+  member with it adds nobody and answers like an address without an account; in capitals, `ΝΊΚΟΣ` adds `νίκοσ`, never `νίκος`.
+  The administrator flag is not concerned: see Bootstrap administrators.
 - The refresh reuse grace lets a copied refresh token, presented within the grace after a rotation while the
   successor is unused, obtain access tokens and a refresh token until the browser refreshes next: that refresh presents
   the withdrawn successor and revokes the whole session, for both. Set `Sessions.ReuseGrace` to zero to refuse every
@@ -543,7 +599,11 @@ gate expects exactly one report per test project.
   concerned.
 - No test runs on SQL Server or MySQL, and the CI only runs SQLite: see Database for what is run where.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
-  them.
+  them. When every administrator uses an authenticator, no session of theirs is left and the ring cannot be restored, only
+  the application can turn one off, in the database.
+- The database compares permission keys, resource types and resource identifiers. Under a collation that ignores accents or
+  case, a grant on the resource `abc` also opens `ABC`: when the application gives such identifiers to different resources,
+  or declares such permission keys, it gives these columns a collation that tells them apart.
 - Rate limit counters live in the memory of each instance: behind N instances the effective limit is N times higher,
   and a restart resets them.
 - With organizations enabled, the organization check runs first in the pipeline, before the application's CORS and

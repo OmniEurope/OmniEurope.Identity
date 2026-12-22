@@ -74,7 +74,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
     // Writes the difference only, in one save: a permission the role keeps is never removed, and a role saved unchanged writes nothing.
     private async Task<Outcome<RoleSummary>> UpdateSerializedAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken)
     {
-        var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
+        var role = await db.ReadRoleAsync(roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
         {
             return RoleNotFound;
@@ -88,6 +88,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
 
         role.Name = request!.Name.Trim();
         var permissions = Requested(request);
+        db.Forget(db.RolePermissions, grant => grant.RoleId == roleId);
         var held = await db.RolePermissions.Where(grant => grant.RoleId == roleId).ToListAsync(cancellationToken).ConfigureAwait(false);
         db.RolePermissions.RemoveRange(held.Where(grant => !permissions.Contains(grant.Permission, StringComparer.Ordinal)));
         AddPermissions(roleId, permissions.Except(held.Select(grant => grant.Permission), StringComparer.Ordinal));
@@ -97,7 +98,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
 
     private async Task<IdentityError?> DeleteSerializedAsync(Guid roleId, CancellationToken cancellationToken)
     {
-        var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
+        var role = await db.ReadRoleAsync(roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
         {
             return RoleNotFound;
@@ -108,6 +109,9 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
             return IdentityErrors.Validation("The organization owner role cannot be deleted.");
         }
 
+        // The database deletes the permissions and the assignments with the role.
+        db.Forget(db.RolePermissions, grant => grant.RoleId == roleId);
+        db.Forget(db.UserRoles, assignment => assignment.RoleId == roleId);
         db.Roles.Remove(role);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return null;
@@ -204,6 +208,8 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
         return await IsNameTakenAsync(request.Name.Trim(), roleId, cancellationToken).ConfigureAwait(false) ? IdentityErrors.RoleNameTaken : null;
     }
 
+    // Compared by the database on purpose: its unique index decides which names are free, look-alikes included. A name only ever refuses a
+    // save; the rights of a role are its permissions.
     private Task<bool> IsNameTakenAsync(string name, Guid? exceptRoleId, CancellationToken cancellationToken) =>
         db.Roles.AnyAsync(role => role.Name == name && role.Id != exceptRoleId, cancellationToken);
 

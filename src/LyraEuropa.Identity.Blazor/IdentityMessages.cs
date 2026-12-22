@@ -33,7 +33,7 @@ public static class IdentityMessages
         ["http_429"] = TooManyRequests,
         [IdentityErrorCodes.AlreadyMember] = "This person is already a member of the organization. Use \"Change roles\" to change their roles.",
         [IdentityErrorCodes.LastOwner] = "An organization keeps at least one owner.",
-        [IdentityErrorCodes.LastAdministrator] = "The application keeps at least one active administrator.",
+        [IdentityErrorCodes.LastAdministrator] = "The application keeps at least one administrator who can sign in: enabled and, when confirmation is required, with a confirmed address.",
         [IdentityErrorCodes.RoleNameTaken] = "A role already uses this name.",
         [IdentityErrorCodes.ImpersonationRestricted] = "This action is not available while you view the application as another user.",
         [IdentityCallResult.Unreachable] = "The server cannot be reached. Check the connection and try again.",
@@ -51,6 +51,15 @@ public static class IdentityMessages
     /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
     public static string DescribeForCurrentPassword(string? errorCode) =>
         errorCode == IdentityErrorCodes.InvalidCredentials ? "Wrong password." : Describe(errorCode);
+
+    /// <summary>
+    /// Sentence for an error code answered to setting the authenticator up, turning it on or turning it off. The form sends every field, so a
+    /// refused state is the authenticator itself: another session of the account turned it on, or removed its secret, meanwhile.
+    /// </summary>
+    /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
+    public static string DescribeForAuthenticator(string? errorCode) => errorCode == IdentityErrorCodes.ValidationFailed
+        ? "The authenticator was changed in another session. Reload this page to see whether it is on."
+        : DescribeForCurrentPassword(errorCode);
 
     /// <summary>
     /// Sentence for an error code answered to the second sign-in step: a refused token is the sign-in itself, expired or already

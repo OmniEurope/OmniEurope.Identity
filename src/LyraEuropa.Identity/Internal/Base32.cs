@@ -32,7 +32,7 @@ internal static class Base32
 
     public static byte[] Decode(string text)
     {
-        var cleaned = text.TrimEnd('=').Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+        var cleaned = InputRules.UpperCase(text.TrimEnd('=').Replace(" ", string.Empty, StringComparison.Ordinal));
         var output = new List<byte>(cleaned.Length * 5 / 8);
         int buffer = 0, bits = 0;
         foreach (var character in cleaned)

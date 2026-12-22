@@ -209,10 +209,11 @@ internal sealed class OrganizationService(
         }
 
         // From here on the account decides. A member is refused before its confirmation is read, so the answer tells no more than the
-        // listing; an address no account may join with changes nothing and answers as the success below.
+        // listing; an address no account may join with changes nothing and answers as the success below. The account of another mailbox that
+        // only shares the upper case of the address is not the one the caller named.
         var normalized = InputRules.NormalizeEmail(request!.Email);
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
-        if (user is null)
+        var user = await IdentityDb.FindByAddressAsync(db.Users.AsNoTracking(), normalized, cancellationToken).ConfigureAwait(false);
+        if (user is null || !InputRules.IsSameAddress(user.Email, request.Email))
         {
             return null;
         }
@@ -229,6 +230,7 @@ internal sealed class OrganizationService(
 
         // A role or a grant an earlier version left behind when it removed the member never comes back with the new membership.
         await DeleteRolesAndGrantsAsync(organizationId, user.Id, cancellationToken).ConfigureAwait(false);
+        db.Forget(db.Members, member => member.OrganizationId == organizationId && member.UserId == user.Id);
         db.Members.Add(new LyraOrganizationMember { OrganizationId = organizationId, UserId = user.Id, JoinedAt = time.GetUtcNow().UtcDateTime });
         AddRoles(organizationId, user.Id, roles.Value.RoleIds);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

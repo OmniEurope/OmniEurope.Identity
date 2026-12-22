@@ -34,7 +34,7 @@ internal static class RecoveryCodes
     public static byte[] CreateKey() => RandomNumberGenerator.GetBytes(KeyBytes);
 
     public static string Normalize(string code) =>
-        code.Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal).Trim().ToUpperInvariant();
+        InputRules.UpperCase(code.Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal).Trim());
 
     /// <summary>Keyed hash of one code of one user, hexadecimal (64 characters).</summary>
     public static string Hash(ReadOnlySpan<byte> key, Guid userId, string code) =>

@@ -113,6 +113,30 @@ public sealed class TwoFactorSettingsTests : BunitContext
         AssertAlert(settings, "Wrong password.");
     }
 
+    // The server refuses both steps this way when another session of the account turned the authenticator on (or removed its secret) meanwhile.
+    [Theory]
+    [InlineData(IdentityRoutes.TwoFactorSetup)]
+    [InlineData(IdentityRoutes.TwoFactorEnable)]
+    public void An_authenticator_changed_by_another_session_is_said_as_such(string refused)
+    {
+        PageServer.Use(this, (_, route) => route switch
+        {
+            _ when route == refused => PageServer.Refused(HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed),
+            IdentityRoutes.TwoFactorSetup => PageServer.Answer(FakeIdentityServer.Json(Setup)),
+            _ => null,
+        });
+        var settings = RenderSettings(enabled: false);
+
+        settings.Find("button").Click();
+        if (refused == IdentityRoutes.TwoFactorEnable)
+        {
+            settings.WaitForElement("#oe-identity-two-factor-code");
+            Enable(settings, "123456");
+        }
+
+        AssertAlert(settings, "The authenticator was changed in another session. Reload this page to see whether it is on.");
+    }
+
     [Fact]
     public void On_asks_for_the_password_to_turn_it_off_sends_it_and_notifies()
     {

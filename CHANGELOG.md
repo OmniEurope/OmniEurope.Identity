@@ -24,6 +24,24 @@ project uses Semantic Versioning.
    lost its last member that way gets a new owner from an administrator.
 6. **Clients that read the error of a role save** get 409 `role_name_taken` for a taken name, where they got 400
    `validation_failed`. Clients of the user administration handle one more answer, 409 `last_administrator`.
+7. **An owner role named `OrganizationCreator`.** With organizations on, the host refuses to start when
+   `Organizations.CreatorRoleName` equals `Organizations.OwnerRoleName`, is blank, has a leading or trailing space or more
+   than 100 characters. An application that named its owner role `OrganizationCreator` sets `CreatorRoleName` to another
+   name before the upgrade.
+8. **Links sent before the upgrade** and not used yet (address confirmation, password reset) answer 400 `invalid_token`:
+   they do not say which address they were sent to. The user asks for a new one.
+9. **Accounts the application writes itself** need `NormalizedEmail` to be exactly the address, trimmed, in invariant upper
+   case (`ToUpperInvariant`, a long s kept as it is). A value written another way was found when the collation of the
+   database ignores case; it is no longer, nor is an account whose `Email` does not give its `NormalizedEmail`. An
+   application that changes an address follows "Changing an address" in the README.
+10. **An account whose address contains a long s** (`ſ`, U+017F) was stored by 1.0.0 under the address written with `s`, which
+    may belong to someone else. It no longer signs in, receives a link it asks for or becomes administrator, and the
+    address with `s` cannot be registered meanwhile. Look for `Email` values that contain U+017F: check the administrator
+    flag and the open sessions, which the upgrade leaves as they are, then write `NormalizedEmail` with the `ſ` kept.
+    Every other address 1.0.0 registered keeps its normalized form.
+11. **Check who is administrator** when `BootstrapAdministrators` lists an address with letters outside ASCII: 1.0.0 also gave the
+    flag to the account of an address that only shares its upper case (`νίκοσ` for `νίκος`). The upgrade leaves the flags already
+    given as they are.
 
 ### Breaking
 
@@ -36,11 +54,17 @@ project uses Semantic Versioning.
   replaced the member's roles before. Roles change through the new `PUT` route below.
 - Creating a role with a taken name, or renaming one to it, answers 409 `role_name_taken`
   (`IdentityErrorCodes.RoleNameTaken`) instead of 400 `validation_failed`.
-- Disabling the last active administrator, or taking its flag away, is refused with 409 `last_administrator`
-  (`IdentityErrorCodes.LastAdministrator`).
+- Disabling an enabled administrator, or taking its flag away, while no other administrator can sign in is refused with
+  409 `last_administrator` (`IdentityErrorCodes.LastAdministrator`). One who can sign in is enabled, has a password and,
+  when e-mail confirmation is required, a confirmed address.
+- With organizations on, a blank, padded or too long `Organizations.CreatorRoleName`, or one equal to
+  `Organizations.OwnerRoleName`, stops the start.
+- A confirmation or password reset link is refused (400 `invalid_token`) once the address of the account is no longer the
+  one it was sent to, and so is a link sent by 1.0.0.
 
 ### Added
 
+- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form.
 - The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
   with the built-in permission `identity.organization.create`; it counts only when given application-wide.
 - `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
@@ -67,7 +91,38 @@ project uses Semantic Versioning.
 - Turning the authenticator on or off with a password that changes meanwhile is refused: someone who had the old password
   and an open session could otherwise lock the owner out just after the change. An administrator who resets an
   authenticator also closes the session of a second step running at that moment.
-- Two administrators who remove or disable each other at the same moment no longer leave the application without any.
+- Setting the authenticator up, which needs no password, no longer replaces the secret of an authenticator that another
+  session turns on at the same moment: the owner's codes stopped working, and someone with an open session held the secret
+  that worked instead. Of two requests that turn the authenticator on at the same moment, the second is refused instead of
+  replacing the recovery codes answered to the first.
+- Confirming an address is one transaction: an interrupted request no longer spends the link without confirming the
+  address, and a password that changes while the confirmation is checked against the old one refuses it.
+- An address is compared exactly before it selects an account or makes it administrator, whatever the collation of the
+  database. Under a collation that ignores accents or case, an address that only looks like another one signed in to its
+  account and received its links, and adding a member by address could add the look-alike.
+- An address written with a long s (`ſ`, U+017F) no longer stands for the one written with `s`. Its invariant upper case is
+  an ASCII `S`: whoever registered and confirmed `boſſ@example.com` became administrator when `boss@example.com` was a bootstrap
+  address, received the links asked for that address, and kept its owner from registering. No character outside ASCII is
+  turned into an ASCII one any more.
+- An account becomes administrator only when its address is the one listed in `BootstrapAdministrators`, case ignored. Distinct
+  letters outside ASCII share one upper case (`ς` and `σ`, `μ` and the micro sign `µ`, `β` and `ϐ`, `в` and `ᲀ`): whoever registered
+  and confirmed `boss@νίκοσ.example` became administrator when `boss@νίκος.example` was listed. The lower case must now be the
+  same too, and the startup logs a warning with the identifier of a confirmed account refused for that reason. An address
+  listed in capitals never promotes an account written with a final sigma: list it as the account writes it. Signing in and
+  the stored normalized addresses do not change.
+- A link proves the mailbox it was sent to, and only that one. When the application changed the address of an account, a
+  link sent to the previous address confirmed the new one, promoted it when it was a bootstrap address, or reset the
+  password. Two addresses that only share their upper case (`νίκοσ` and `νίκος`) are two mailboxes there too; a change of case
+  alone keeps the links.
+- Adding a member by address adds only the account of that address, case ignored. The address `boss@νίκος.example` added the
+  account of `boss@νίκοσ.example`, another mailbox, with the roles given; it now adds nobody and answers like an address
+  without an account. An address typed in capitals never adds an account written with a final sigma.
+- A change that waits for a lock decides on the committed account or role even when the application had loaded it on the same
+  context before (a middleware of its own). A setup could replace the secret of an authenticator turned on meanwhile, a
+  second step could open a session on an account disabled meanwhile, and resetting an authenticator, enabling an account,
+  ending a lockout by a password reset or saving a role could answer a success without writing it.
+- Two administrators who remove or disable each other at the same moment no longer leave the application without any
+  administrator who can sign in.
 - An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
   organization and reading the member listing: neither creating an organization nor adding by address is open to it.
 - With `Impersonation.AllowOrganizationManagers` on, an organization manager who may not create organizations can no
@@ -89,17 +144,25 @@ project uses Semantic Versioning.
 
 ### Fixed
 
+- Turning on an authenticator that is already on says so, instead of asking to set it up first, and the profile page says
+  that another session changed the authenticator, instead of a missing or malformed field.
+- A startup that promotes several bootstrap addresses writes one account at a time, in identifier order: it can no longer
+  deadlock with an administration change that locks several accounts.
 - Two roles created with, or renamed to, one name at the same moment: the later request answers 409 `role_name_taken`
   instead of failing with a 500.
 - The same role assignment or resource grant sent twice at the same moment is written once, application-wide ones included,
   and a change retried by the execution strategy after a transient error no longer writes its rows twice.
+- When the application had loaded the permissions, the assignments or the members on the same context, saving a role with a
+  permission that another request had just removed, deleting a role that had just lost a permission or an assignment, and
+  adding a member who had just been removed failed with a 500.
 - The organizations page clears the members, the role editor and the "View as" form as soon as another organization is
   opened, and ignores the late answers of the previous one.
 
 ### Documentation
 
 - The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
-  (what goes with the row, what stays, and which checks it must make itself).
+  (what goes with the row, what stays, and which checks it must make itself) or changes its address, and what a collation
+  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account.
 
 ## [1.0.0]
 

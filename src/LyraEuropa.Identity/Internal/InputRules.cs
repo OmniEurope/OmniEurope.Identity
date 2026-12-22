@@ -8,7 +8,41 @@ internal static class InputRules
     public const int MaximumEmailLength = 256;
     public const int MaximumNameLength = 100;
 
-    public static string NormalizeEmail(string email) => email.Trim().ToUpperInvariant();
+    /// <summary>
+    /// The one form under which an address is stored and looked up: trimmed, in <see cref="UpperCase"/>. It selects an account and proves
+    /// no mailbox: see <see cref="MailboxOf"/>.
+    /// </summary>
+    public static string NormalizeEmail(string email) => UpperCase(email.Trim());
+
+    /// <summary>
+    /// The invariant upper case, except that a character outside ASCII never becomes an ASCII one: it is kept as it is. The upper case of
+    /// the long s (U+017F) is S, which would make two mailboxes one address. Nothing else in the package upper-cases a text.
+    /// </summary>
+    public static string UpperCase(string text) =>
+        string.Create(text.Length, text, static (upper, source) =>
+        {
+            source.AsSpan().ToUpperInvariant(upper);
+            for (var index = 0; index < upper.Length; index++)
+            {
+                if (char.IsAscii(upper[index]) && !char.IsAscii(source[index]))
+                {
+                    upper[index] = source[index];
+                }
+            }
+        });
+
+    /// <summary>
+    /// True when the two addresses are the same letters, case ignored: the same normalized form, and the same invariant lower case. The
+    /// upper case alone is shared by distinct letters (the Greek final sigma and sigma, the micro sign and mu), which are other mailboxes.
+    /// An address in capitals stands for the ordinary small letters: a capital sigma is never a final one.
+    /// </summary>
+    public static bool IsSameAddress(string first, string second) => string.Equals(MailboxOf(first), MailboxOf(second), StringComparison.Ordinal);
+
+    /// <summary>The text two addresses share exactly when they are the same letters, case ignored (<see cref="IsSameAddress"/>).</summary>
+    public static string MailboxOf(string email) => $"{NormalizeEmail(email)}\n{LowerCase(email.Trim())}";
+
+    private static string LowerCase(string text) =>
+        string.Create(text.Length, text, static (lower, source) => source.AsSpan().ToLowerInvariant(lower));
 
     public static bool IsValidEmail(string? email)
     {

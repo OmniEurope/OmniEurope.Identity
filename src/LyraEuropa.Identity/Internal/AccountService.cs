@@ -35,10 +35,11 @@ internal sealed class AccountService(
         // Hashed before the lookup, so a known address costs the same hashing as a new one.
         var passwordHash = hasher.HashPassword(request!.Password);
         var normalized = InputRules.NormalizeEmail(request.Email);
+        // The database compares here, as its unique index does: an address it takes for another one cannot be registered.
         var existing = await db.Users.FirstOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
         if (existing is not null)
         {
-            return await AnswerKnownAddressAsync(existing, cancellationToken).ConfigureAwait(false);
+            return await AnswerKnownAddressAsync(existing, normalized, cancellationToken).ConfigureAwait(false);
         }
 
         var created = new LyraUser
@@ -53,7 +54,7 @@ internal sealed class AccountService(
         var winner = await TryInsertAsync(created, cancellationToken).ConfigureAwait(false);
         if (winner is not null)
         {
-            return await AnswerKnownAddressAsync(winner, cancellationToken).ConfigureAwait(false);
+            return await AnswerKnownAddressAsync(winner, normalized, cancellationToken).ConfigureAwait(false);
         }
 
         await emails.SendConfirmationAsync(created, cancellationToken).ConfigureAwait(false);
@@ -143,15 +144,15 @@ internal sealed class AccountService(
 
     // A known address: email_taken when confirmation is not required; otherwise the same answer as a new address, and the owner of an
     // enabled account gets a reset link (the owner who forgot the account takes it back, and an account someone else opened with this
-    // address is taken back by the owner of the mailbox).
-    private async Task<Outcome<UserProfile?>> AnswerKnownAddressAsync(LyraUser existing, CancellationToken cancellationToken)
+    // address is taken back by the owner of the mailbox). An address that only looks like the one asked for gets nothing.
+    private async Task<Outcome<UserProfile?>> AnswerKnownAddressAsync(LyraUser existing, string normalizedEmail, CancellationToken cancellationToken)
     {
         if (!features.EmailConfirmationRequired)
         {
             return IdentityErrors.EmailTaken;
         }
 
-        if (!existing.IsDisabled)
+        if (!existing.IsDisabled && IdentityDb.UsesAddress(existing, normalizedEmail))
         {
             await emails.SendResetAsync(existing, cancellationToken).ConfigureAwait(false);
         }
