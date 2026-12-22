@@ -28,11 +28,36 @@ dotnet add package LyraEuropa.Identity.Blazor   # Blazor WebAssembly front end (
 
 The packages target `net10.0` and `net11.0`.
 
+`LyraEuropa.Identity`, `LyraEuropa.Identity.Blazor` and `LyraEuropa.Identity.Contracts` replace `OmniEurope.Identity`,
+`OmniEurope.Identity.Blazor` and `OmniEurope.Identity.Contracts`: see "Upgrading from OmniEurope.Identity".
+
 ## Status
 
 Version 1.1.0 reserves creating organizations and adding members by address to administrators and organization
 creators, and renames the `oe-identity-*` classes of the pages to `lyra-identity-*`. It is a minor version that contains
-changes that need action: read "Upgrading from 1.0.0" in [CHANGELOG.md](CHANGELOG.md) before upgrading.
+changes that need action: read [CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md) before upgrading.
+
+## Upgrading from OmniEurope.Identity
+
+`OmniEurope.Identity` 1.0.0 and `LyraEuropa.Identity` 1.0.0 are two different versions. From the second, version 1.1.0 needs no
+migration. From the first, it does, and names change. The complete steps are in "Upgrading from OmniEurope.Identity 1.0.0" of
+[CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md); in short:
+
+1. Replace the three packages, on the server and the client together, and `OmniEurope.Identity` with `LyraEuropa.Identity` in the
+   namespaces, but not in a `Jwt.Issuer` or `Jwt.Audience` you set.
+2. Replace `Omni` with `Lyra` in the names of types and methods: `OmniUser` is `LyraUser`, `AddOmniIdentity` is `AddLyraIdentity`
+   (now in `LyraEuropa.Identity.DependencyInjection`), `MapOmniIdentity` is `MapLyraIdentity` (now in `LyraEuropa.Identity.Routing`),
+   `ApplyOmniIdentityModel`, `AddOmniIdentityClient` and `AddOmniIdentityBearer` follow. Do the same where your code writes the
+   scheme `OmniIdentity` or the policies `OmniIdentity.SignedIn` and `OmniIdentity.Administrator` as text.
+3. Remove `Organizations.AnyUserCanCreate`: only administrators and organization creators create organizations now.
+4. **Add a migration and apply it before the new version answers requests.** It creates the table `identity_impersonations` and its
+   three indexes. Every sign-in and every authenticated request reads that table, even with impersonation off: without it they
+   answer 500.
+5. A client of your own expects 204, not 401, from `POST session/refresh` without a session cookie.
+
+The session cookie, the claims, the default token issuer and audience, the Data Protection purposes, the password hashes and the
+existing tables with their `identity_` prefix do not change: with the same signing key, key ring and application name, open sessions
+and authenticators keep working.
 
 ## Security model
 
@@ -166,7 +191,8 @@ confirmation link to the new one. The open sessions stay open.
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
 for the identity tables (prefixed `identity_` by default) or calls `EnsureCreated`. The schema must exist before the
 host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 1.1.0
-needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
+needs no migration over `LyraEuropa.Identity` 1.0.0, and one over `OmniEurope.Identity` 1.0.0, for the table
+`identity_impersonations`; the other upgrade steps are in [CHANGELOG.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/CHANGELOG.md).
 
 Changes that depend on each other run in read committed transactions that first lock a row (an organization, a role, a
 user, a session) by writing it, and the impersonation policy reads in a repeatable read transaction. Both levels are asked
@@ -291,7 +317,7 @@ whoever adds by address can therefore learn whether an address has an account, a
 adding it and reading the listing. This is why creating an organization and adding by address are both kept to
 administrators and organization creators: the other managers, including the owners of organizations created before
 1.1.0, only change the roles of the members they already see. See
-[docs/security/organization-members.md](docs/security/organization-members.md).
+[docs/security/organization-members.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/docs/security/organization-members.md).
 
 The member changes of one organization, and the roles and resource grants an administrator gives there, run one after the
 other: each runs in a transaction that first writes the organization row, so two owners removing or demoting each other at
@@ -454,7 +480,7 @@ options.Impersonation.Duration = TimeSpan.FromMinutes(30); // default; between o
   to them); with it off, they get the 403 `forbidden` of any other user. Rows are never deleted by the
   package. Add the table to the host's migration (or `EnsureCreated`).
 
-The threats considered and their answers are in [docs/security/impersonation-threat-model.md](docs/security/impersonation-threat-model.md).
+The threats considered and their answers are in [docs/security/impersonation-threat-model.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/docs/security/impersonation-threat-model.md).
 
 ### Behind a reverse proxy
 
@@ -541,7 +567,7 @@ and who they really are, with a button that stops (`StoppedPath`, `/` by default
 ## Demo
 
 `samples/` holds a host and a WebAssembly client that exercise every flow in a browser; see
-[samples/README.md](samples/README.md).
+[samples/README.md](https://github.com/LyraEuropa/LyraEuropa.Identity/blob/main/samples/README.md).
 
 ## Testing
 
