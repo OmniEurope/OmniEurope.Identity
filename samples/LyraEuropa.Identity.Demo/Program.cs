@@ -15,7 +15,7 @@ var demo = builder.Configuration.GetSection("Demo");
 var dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 Directory.CreateDirectory(dataDirectory);
 
-builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys"))).ProtectDemoKeys();
 builder.Services.AddDbContext<DemoDbContext>(db => db.UseSqlite($"Data Source={Path.Combine(dataDirectory, "demo.db")}"));
 builder.Services.AddSingleton<DemoOutbox>();
 builder.Services.AddSingleton<IIdentityEmailSender>(services => services.GetRequiredService<DemoOutbox>());
