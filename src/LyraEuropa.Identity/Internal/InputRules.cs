@@ -30,6 +30,18 @@ internal static class InputRules
             }
         });
 
+    /// <summary>
+    /// True when the two addresses are the same letters, case ignored: the same normalized form, and the same invariant lower case. The
+    /// upper case alone is shared by distinct letters (the Greek final sigma and sigma, the micro sign and mu), which are other mailboxes.
+    /// An address in capitals stands for the ordinary small letters: a capital sigma is never a final one.
+    /// </summary>
+    public static bool IsSameAddress(string first, string second) =>
+        string.Equals(NormalizeEmail(first), NormalizeEmail(second), StringComparison.Ordinal)
+        && string.Equals(LowerCase(first.Trim()), LowerCase(second.Trim()), StringComparison.Ordinal);
+
+    private static string LowerCase(string text) =>
+        string.Create(text.Length, text, static (lower, source) => source.AsSpan().ToLowerInvariant(lower));
+
     public static bool IsValidEmail(string? email)
     {
         if (string.IsNullOrWhiteSpace(email))
