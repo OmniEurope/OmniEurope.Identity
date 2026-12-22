@@ -36,17 +36,25 @@ internal sealed class IdentityDb(DbContext context)
 
     public void Detach(object entity) => context.Entry(entity).State = EntityState.Detached;
 
-    /// <summary>Reads the entity again from its row, dropping any change not saved.</summary>
-    public Task ReloadAsync(object entity, CancellationToken cancellationToken) => context.Entry(entity).ReloadAsync(cancellationToken);
+    /// <summary>Reads the entity again from its row, dropping any change not saved; false when the row no longer exists.</summary>
+    public async Task<bool> ReloadAsync(object entity, CancellationToken cancellationToken)
+    {
+        var entry = context.Entry(entity);
+        await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+        return entry.State != EntityState.Detached;
+    }
 
     /// <summary>
-    /// Runs the work in a transaction whose first statement writes the organization row, so the works of one organization run one after
-    /// the other on every relational provider: the row lock is held until the commit, and the statements of the next work, run once it
-    /// gets the lock, see what the previous one committed. A check followed by a change (keeping at least one owner) is then decided on
+    /// Runs the work in a read committed transaction whose first statement writes the organization row, so the works of one organization
+    /// run one after the other: the database keeps the written row locked until the commit, and the statements of the next work, run once
+    /// it gets the lock, see what the previous one committed. A check followed by a change (keeping at least one owner) is then decided on
     /// the committed rows, which a plain conditional statement does not guarantee under read committed or snapshot isolation (two
-    /// statements deleting different rows each see the row the other deletes). Inside a transaction already open on the context, the
-    /// work joins it. The work decides before it writes: the transaction is committed whatever it returns, and rolled back if it throws.
-    /// Locks are always taken in this order: the organization, then roles; so no two works wait for each other.
+    /// statements deleting different rows each see the row the other deletes). This was run on PostgreSQL (the row lock) and on SQLite (one
+    /// writing transaction at a time). SQL Server and MySQL document the same row lock, but nothing was run there. Inside a transaction
+    /// already open on the context, the work joins it. The work decides before it writes: the transaction is committed whatever it returns,
+    /// and rolled back if it throws. Row locks are taken in one order (the organization, then roles; users by identifier; a user before its
+    /// sessions), so no two works wait for each other's row lock in a circle. On SQL Server without READ_COMMITTED_SNAPSHOT, a plain read
+    /// waits for a written row too, which this order does not cover: a deadlock stays possible there, and the server then fails one of the two.
     /// </summary>
     public Task<T> SerializedForOrganizationAsync<T>(Guid organizationId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         SerializedAsync(token => LockOrganizationAsync(organizationId, token), work, cancellationToken);
@@ -58,9 +66,40 @@ internal sealed class IdentityDb(DbContext context)
     public Task<T> SerializedForRoleAsync<T>(Guid roleId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         SerializedAsync(token => LockRoleAsync(roleId, token), work, cancellationToken);
 
-    /// <summary>Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row.</summary>
+    /// <summary>
+    /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row. Whatever writes a password, or opens
+    /// a session or a pending second step on the strength of one, runs here and first reads the user again.
+    /// </summary>
     public Task<T> SerializedForUserAsync<T>(Guid userId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         SerializedAsync(token => LockUserAsync(userId, token), work, cancellationToken);
+
+    /// <summary>
+    /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row and of the row of every active
+    /// administrator, one statement per row in identifier order. The work is given the administrators locked: those it still reads as active
+    /// stay so until it commits, whatever the other requests do, so a change that keeps one of them never leaves the application without any.
+    /// </summary>
+    public Task<T> SerializedForAdministratorsAsync<T>(
+        Guid userId, Func<IReadOnlyList<Guid>, CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        InTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            async token =>
+            {
+                var administrators = await ActiveAdministrators.Select(user => user.Id).ToListAsync(token).ConfigureAwait(false);
+                foreach (var id in administrators.Append(userId).Distinct().Order())
+                {
+                    await LockUserAsync(id, token).ConfigureAwait(false);
+                }
+
+                return await work(administrators, token).ConfigureAwait(false);
+            },
+            cancellationToken);
+
+    /// <summary>The enabled accounts with the administrator flag.</summary>
+    public IQueryable<LyraUser> ActiveAdministrators => Users.Where(user => user.IsAdministrator && !user.IsDisabled);
+
+    /// <summary>Runs the work in one read committed transaction, without a lock of its own: it is written whole or not at all.</summary>
+    public Task<T> InOneTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        InTransactionAsync(IsolationLevel.ReadCommitted, work, cancellationToken);
 
     /// <summary>
     /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the session row: two impersonations started at the
@@ -83,9 +122,15 @@ internal sealed class IdentityDb(DbContext context)
     }
 
     /// <summary>
-    /// Runs reads that decide together on one state of the database: under repeatable read, no statement sees a change another request
-    /// commits after the first one read. (A provider that locks the rows read instead of keeping a snapshot makes that change wait.)
-    /// Inside a transaction already open on the context, the reads join it as it is.
+    /// Runs reads that decide together in one repeatable read transaction. What that gives depends on the provider:
+    /// <list type="bullet">
+    /// <item>On PostgreSQL every statement reads the snapshot of the first one, and on SQLite no other request writes in between: the reads
+    /// see one state of the database. Both were run. MySQL documents the same snapshot for InnoDB; nothing was run there.</item>
+    /// <item>On SQL Server they may mix two states: repeatable read only locks the rows already read there. None of these changes or
+    /// disappears before the end, but a row added meanwhile (a role assignment, a permission of a role) is seen or missed depending on when
+    /// it is read.</item>
+    /// </list>
+    /// Inside a transaction already open on the context, the reads join it as it is, with its isolation level.
     /// </summary>
     public Task<T> OnOneStateAsync<T>(Func<CancellationToken, Task<T>> reads, CancellationToken cancellationToken) =>
         InTransactionAsync(IsolationLevel.RepeatableRead, reads, cancellationToken);
@@ -102,14 +147,24 @@ internal sealed class IdentityDb(DbContext context)
 
     private async Task<T> InTransactionAsync<T>(IsolationLevel isolation, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
-        if (context.Database.CurrentTransaction is not null)
-        {
-            return await work(cancellationToken).ConfigureAwait(false);
-        }
-
-        // A retrying execution strategy refuses a transaction opened outside of it, so the transaction runs as one retriable unit.
         var trackedBefore = context.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
-        return await context.Database.CreateExecutionStrategy().ExecuteAsync(
+        try
+        {
+            return context.Database.CurrentTransaction is null
+                ? await InNewTransactionAsync(isolation, work, trackedBefore, cancellationToken).ConfigureAwait(false)
+                : await work(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            ForgetFailedAttempt(trackedBefore);
+            throw;
+        }
+    }
+
+    // A retrying execution strategy refuses a transaction opened outside of it, so the transaction runs as one retriable unit.
+    private Task<T> InNewTransactionAsync<T>(
+        IsolationLevel isolation, Func<CancellationToken, Task<T>> work, HashSet<object> trackedBefore, CancellationToken cancellationToken) =>
+        context.Database.CreateExecutionStrategy().ExecuteAsync(
             async attemptToken =>
             {
                 ForgetFailedAttempt(trackedBefore);
@@ -121,11 +176,10 @@ internal sealed class IdentityDb(DbContext context)
                     return result;
                 }
             },
-            cancellationToken).ConfigureAwait(false);
-    }
+            cancellationToken);
 
-    // What a rolled back attempt loaded or added is forgotten before the next one: a row it added would otherwise be written twice, and a
-    // row it changed would be taken for saved. The first attempt finds nothing to forget.
+    // What a rolled back attempt loaded or added is forgotten before the next one, and when the work fails for good: a row it added would
+    // otherwise be written by the next save, and a row it changed would be taken for saved. The first attempt finds nothing to forget.
     private void ForgetFailedAttempt(HashSet<object> trackedBefore)
     {
         foreach (var entry in context.ChangeTracker.Entries().ToList())

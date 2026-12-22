@@ -81,7 +81,7 @@ internal sealed class AccountService(
 
     /// <summary>
     /// Changes the password, closes every other session of the user, ends the sign-ins waiting for their second step and the password
-    /// reset links sent before.
+    /// reset links sent before: all of it, or nothing when the change is interrupted. Refused when the password changed since it was checked.
     /// </summary>
     public async Task<IdentityError?> ChangePasswordAsync(Guid userId, Guid? currentSessionId, ChangePasswordRequest? request, CancellationToken cancellationToken)
     {
@@ -98,14 +98,30 @@ internal sealed class AccountService(
             return weak;
         }
 
-        user.PasswordHash = hasher.HashPassword(request.NewPassword);
+        var newHash = hasher.HashPassword(request.NewPassword);
+        var changed = await PasswordChecks.SerializedAsync<bool>(
+            db,
+            hasher,
+            user,
+            request.CurrentPassword,
+            async token =>
+            {
+                await ReplacePasswordAsync(user, newHash, currentSessionId, token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return changed.Error;
+    }
+
+    private async Task ReplacePasswordAsync(LyraUser user, string newHash, Guid? currentSessionId, CancellationToken cancellationToken)
+    {
+        user.PasswordHash = newHash;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await sessions.RevokeAllAsync(user.Id, currentSessionId, cancellationToken).ConfigureAwait(false);
         // A sign-in that passed the old password must not finish with the second step after the password changed.
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
         // A reset link sent before (to someone who asked for it, or read the mailbox) must not set the password over the new one.
         await tokens.ConsumeAllAsync(user.Id, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false);
-        return null;
     }
 
     private IdentityError? Validate(RegisterRequest? request)

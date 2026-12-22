@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using LyraEuropa.Identity.Contracts;
+using LyraEuropa.Identity.Data;
 
 namespace LyraEuropa.Identity.Internal;
 
-/// <summary>User administration: list, disable, enable, reset link, administrator flag, authenticator reset.</summary>
+/// <summary>
+/// User administration: list, disable, enable, reset link, administrator flag, authenticator reset. The last active administrator (an
+/// enabled account with the flag) is never disabled nor loses the flag, even when administrators act on each other at the same moment.
+/// </summary>
 internal sealed class AdminUserService(IdentityDb db, SessionService sessions, EmailFlowService emails, TwoFactorService twoFactor)
 {
     public const int DefaultPageSize = 20;
@@ -34,20 +38,19 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return IdentityErrors.Validation("You cannot disable your own account.");
         }
 
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
-        if (user is null)
-        {
-            return UserNotFound;
-        }
+        return await db.SerializedForAdministratorsAsync(
+            userId,
+            async (administrators, token) =>
+            {
+                var changed = await ChangeAsync(userId, administrators, disabled, user => user.IsDisabled = disabled, token).ConfigureAwait(false);
+                if (disabled && changed.Error is null)
+                {
+                    await sessions.RevokeAllAsync(userId, null, token).ConfigureAwait(false);
+                }
 
-        user.IsDisabled = disabled;
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        if (disabled)
-        {
-            await sessions.RevokeAllAsync(user.Id, null, cancellationToken).ConfigureAwait(false);
-        }
-
-        return UserProfiles.ToSummary(user);
+                return changed;
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<Outcome<UserSummary>> SetAdministratorAsync(Guid actorId, Guid userId, bool administrator, CancellationToken cancellationToken)
@@ -57,14 +60,31 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return IdentityErrors.Validation("You cannot remove your own administrator flag.");
         }
 
+        // BootstrapAppliedAt is kept as it is: a bootstrap address whose flag is removed here is not promoted again.
+        return await db.SerializedForAdministratorsAsync(
+            userId,
+            (administrators, token) => ChangeAsync(userId, administrators, !administrator, user => user.IsAdministrator = administrator, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    // Refuses a change that takes the last active administrator away. The administrators given are locked: one still active here stays so
+    // until the commit. One promoted since they were read is not counted, so a refusal can only be too careful: the request can be sent again.
+    private async Task<Outcome<UserSummary>> ChangeAsync(
+        Guid userId, IReadOnlyList<Guid> administrators, bool takesAway, Action<LyraUser> change, CancellationToken cancellationToken)
+    {
         var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return UserNotFound;
         }
 
-        // BootstrapAppliedAt is kept as it is: a bootstrap address whose flag is removed here is not promoted again.
-        user.IsAdministrator = administrator;
+        if (takesAway && user is { IsAdministrator: true, IsDisabled: false }
+            && !await db.ActiveAdministrators.AnyAsync(other => other.Id != userId && administrators.Contains(other.Id), cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.LastAdministrator;
+        }
+
+        change(user);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return UserProfiles.ToSummary(user);
     }
@@ -91,6 +111,12 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return IdentityErrors.Validation("Turn your own authenticator off from your account, with your password.");
         }
 
+        return await db.SerializedForUserAsync(userId, token => ResetTwoFactorSerializedAsync(userId, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Under the lock, a second step running at the same moment opened its session before, and it is closed here, or finds no authenticator.
+    private async Task<Outcome<UserSummary>> ResetTwoFactorSerializedAsync(Guid userId, CancellationToken cancellationToken)
+    {
         var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {

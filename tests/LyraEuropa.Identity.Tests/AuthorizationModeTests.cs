@@ -73,7 +73,7 @@ public sealed class AuthorizationModeTests
 
         Assert.Equal("Chief editor", updated.Name);
         Assert.Equal([TestAppEndpoints.ProjectRead, TestAppEndpoints.ReportRead], updated.Permissions);
-        await AssertProblemAsync(duplicate, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+        await AssertProblemAsync(duplicate, HttpStatusCode.Conflict, IdentityErrorCodes.RoleNameTaken);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Empty(roles);
     }

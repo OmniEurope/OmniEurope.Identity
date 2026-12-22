@@ -31,7 +31,8 @@ internal sealed class ImpersonationPolicy(
 
     /// <summary>
     /// Decides a start or a renewal on the account with <paramref name="targetId"/>, read here: the answer is that account, or the refusal.
-    /// Everything is read on one state of the database, so a right moved from one place to another meanwhile is always seen in one of them.
+    /// Everything is read on one state of the database where the provider gives one (see <see cref="IdentityDb.OnOneStateAsync"/>: PostgreSQL and
+    /// SQLite do, SQL Server does not), so a right moved from one place to another meanwhile is seen in one of them.
     /// </summary>
     public Task<Outcome<LyraUser>> CheckAsync(Guid actorId, Guid targetId, Guid? organizationId, CancellationToken cancellationToken) =>
         db.OnOneStateAsync(token => DecideAsync(actorId, targetId, organizationId, token), cancellationToken);

@@ -7,7 +7,11 @@ using LyraEuropa.Identity.Data;
 
 namespace LyraEuropa.Identity.Internal;
 
-/// <summary>Password step, second step and lockout. Unknown addresses cost the same hashing as known ones.</summary>
+/// <summary>
+/// Password step, second step and lockout. Unknown addresses cost the same hashing as known ones. The password is checked first, because
+/// hashing is slow; what follows from it (a rehash, a second step, a session) is written under the lock of the account, read again there:
+/// a password changed meanwhile refuses the sign-in, and a session opened just before the change is closed by it.
+/// </summary>
 internal sealed class LoginService(
     IdentityDb db,
     IIdentityPasswordHasher hasher,
@@ -51,12 +55,33 @@ internal sealed class LoginService(
         var check = hasher.VerifyHashedPassword(user.PasswordHash, request.Password);
         if (check == PasswordVerificationResult.Failed)
         {
-            return await lockout.RecordFailureAsync(user.Id, cancellationToken).ConfigureAwait(false) ? IdentityErrors.InvalidCredentials : IdentityErrors.LockedOut;
+            return await RefuseAsync(user.Id, IdentityErrors.InvalidCredentials, cancellationToken).ConfigureAwait(false);
         }
 
-        if (check == PasswordVerificationResult.SuccessRehashNeeded)
+        var acceptedHash = user.PasswordHash;
+        var currentHash = check == PasswordVerificationResult.SuccessRehashNeeded ? hasher.HashPassword(request.Password) : acceptedHash;
+        return await db.SerializedForUserAsync(
+            user.Id, token => PasswordAcceptedAsync(user, request.Password, acceptedHash, currentHash, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    // The password matched acceptedHash; currentHash is its hash in the current format, the same one when no rehash is needed.
+    private async Task<Outcome<LoginStep>> PasswordAcceptedAsync(
+        LyraUser user, string password, string acceptedHash, string currentHash, CancellationToken cancellationToken)
+    {
+        if (!await db.ReloadAsync(user, cancellationToken).ConfigureAwait(false))
         {
-            user.PasswordHash = hasher.HashPassword(request.Password);
+            return IdentityErrors.InvalidCredentials;
+        }
+
+        if (!PasswordChecks.IsStillAccepted(hasher, user, acceptedHash, password))
+        {
+            return await RefuseAsync(user.Id, IdentityErrors.InvalidCredentials, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Only over the hash the password was checked against: a hash written meanwhile is newer and stays.
+        if (string.Equals(user.PasswordHash, acceptedHash, StringComparison.Ordinal))
+        {
+            user.PasswordHash = currentHash;
         }
 
         return await AfterPasswordAsync(user, cancellationToken).ConfigureAwait(false);
@@ -65,12 +90,19 @@ internal sealed class LoginService(
     public async Task<Outcome<LoginStep>> TwoFactorStepAsync(TwoFactorLoginRequest? request, CancellationToken cancellationToken)
     {
         var token = await tokens.FindValidAsync(request?.TwoFactorToken, IdentityTokenPurpose.TwoFactorLogin, cancellationToken).ConfigureAwait(false);
-        if (token is null)
+        return token is null
+            ? IdentityErrors.InvalidToken
+            : await db.SerializedForUserAsync(token.UserId, inner => TwoFactorSerializedAsync(token, request!.Code, inner), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Outcome<LoginStep>> TwoFactorSerializedAsync(LyraUserToken token, string? code, CancellationToken cancellationToken)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == token.UserId, cancellationToken).ConfigureAwait(false);
+        if (user is null)
         {
             return IdentityErrors.InvalidToken;
         }
 
-        var user = await db.Users.FirstAsync(candidate => candidate.Id == token.UserId, cancellationToken).ConfigureAwait(false);
         if (user.IsDisabled)
         {
             return IdentityErrors.AccountDisabled;
@@ -81,15 +113,19 @@ internal sealed class LoginService(
             return IdentityErrors.LockedOut;
         }
 
-        if (!await twoFactor.VerifyLoginCodeAsync(user, request!.Code, cancellationToken).ConfigureAwait(false))
+        if (!await twoFactor.VerifyLoginCodeAsync(user, code, cancellationToken).ConfigureAwait(false))
         {
-            return await lockout.RecordFailureAsync(user.Id, cancellationToken).ConfigureAwait(false) ? IdentityErrors.InvalidTwoFactorCode : IdentityErrors.LockedOut;
+            return await RefuseAsync(user.Id, IdentityErrors.InvalidTwoFactorCode, cancellationToken).ConfigureAwait(false);
         }
 
         return await tokens.TryConsumeAsync(token.Id, cancellationToken).ConfigureAwait(false)
             ? await CompleteAsync(user, cancellationToken).ConfigureAwait(false)
             : IdentityErrors.InvalidToken;
     }
+
+    // Counts the failure; a lock written by a parallel attempt is answered as a lock.
+    private async Task<Outcome<LoginStep>> RefuseAsync(Guid userId, IdentityError refusal, CancellationToken cancellationToken) =>
+        await lockout.RecordFailureAsync(userId, cancellationToken).ConfigureAwait(false) ? refusal : IdentityErrors.LockedOut;
 
     private async Task<Outcome<LoginStep>> AfterPasswordAsync(LyraUser user, CancellationToken cancellationToken)
     {
@@ -117,7 +153,7 @@ internal sealed class LoginService(
 
     private async Task<Outcome<LoginStep>> CompleteAsync(LyraUser user, CancellationToken cancellationToken)
     {
-        // Decided on the row: a lock written by a parallel failure after this user was loaded still refuses the right password.
+        // Decided on the row: a lock written by a parallel failure since the password was checked still refuses the right password.
         if (!await lockout.TryResetAsync(user.Id, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.LockedOut;

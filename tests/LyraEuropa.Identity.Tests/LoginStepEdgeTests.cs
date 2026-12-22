@@ -51,15 +51,15 @@ public sealed class LoginStepEdgeTests
     }
 
     [Fact]
-    public async Task A_lock_written_while_a_wrong_second_step_code_is_checked_answers_locked_out_and_counts_nothing_more()
+    public async Task A_lock_written_after_the_second_step_was_found_answers_locked_out_and_counts_nothing_more()
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(new HostSettings { Services = hook.Register });
         var (session, _, _) = await EnableAsync(host, "locked-mid-step@example.test");
         var challenge = await ChallengeAsync(host, session.Email);
         var lockedUntil = host.Time.GetUtcNow().UtcDateTime.AddMinutes(15);
-        // A parallel attempt locks the account after this step loaded it, while the code is being checked.
-        hook.Arm(CommandHook.Updates("recovery_codes", "UsedAt"), () => LockAsync(host, session.UserId, lockedUntil));
+        // A parallel attempt locks the account after this step found its token, before it holds the account row and checks the code.
+        hook.ArmBeforeTransaction(() => LockAsync(host, session.UserId, lockedUntil));
 
         var response = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, UnknownRecoveryCode));
 
@@ -77,8 +77,8 @@ public sealed class LoginStepEdgeTests
         await using var host = await StartAsync(new HostSettings { Services = hook.Register });
         var registered = await host.RegisterAsync("locked-mid-login@example.test");
         var lockedUntil = host.Time.GetUtcNow().UtcDateTime.AddMinutes(15);
-        // A parallel attempt locks the account after the password was checked, before the success resets the counter.
-        hook.Arm(CommandHook.Updates("users", "LockoutEndsAt", "FailedLoginCount"), () => LockAsync(host, registered.Id, lockedUntil));
+        // A parallel attempt locks the account after the password was checked, before the sign-in holds the account row.
+        hook.ArmBeforeTransaction(() => LockAsync(host, registered.Id, lockedUntil));
 
         var response = await host.LoginAsync("locked-mid-login@example.test");
 
@@ -98,9 +98,8 @@ public sealed class LoginStepEdgeTests
         var challenge = await ChallengeAsync(host, session.Email);
         host.Time.Advance(TimeSpan.FromSeconds(30));
         HttpResponseMessage? first = null;
-        // Another tab finishes the same sign-in with a recovery code after this one checked its code, before it uses the challenge.
-        hook.Arm(
-            CommandHook.Updates("user_tokens", "ConsumedAt"),
+        // Another tab finishes the same sign-in with a recovery code after this one found the challenge valid, before it locks the account.
+        hook.ArmBeforeTransaction(
             async () => first = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, codes[0])));
 
         var second = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup)));

@@ -8,7 +8,8 @@ namespace LyraEuropa.Identity.Internal;
 /// <summary>
 /// Roles and role assignments. A role only carries declared permission keys. The changes of one role (a save, its deletion, an
 /// assignment) run one after the other, and a save is one transaction: nobody ever reads the role with a part of its permissions, which
-/// would let a manager assign it, or view as someone who holds it, for that moment.
+/// would let a manager assign it, or view as someone who holds it, for that moment. A taken name is a conflict, whether the check or the
+/// unique index finds it.
 /// </summary>
 internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOptions<LyraIdentityOptions> options, TimeProvider time)
 {
@@ -29,7 +30,17 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
             return invalid;
         }
 
-        var role = new LyraRole { Id = Guid.NewGuid(), Name = request!.Name.Trim(), CreatedAt = time.GetUtcNow().UtcDateTime };
+        return await UnlessNameTakenAsync(
+            db.InOneTransactionAsync(token => InsertAsync(request!, token), cancellationToken), request, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<Outcome<RoleSummary>> UpdateAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken) =>
+        UnlessNameTakenAsync(
+            db.SerializedForRoleAsync(roleId, token => UpdateSerializedAsync(roleId, request, token), cancellationToken), request, roleId, cancellationToken);
+
+    private async Task<Outcome<RoleSummary>> InsertAsync(SaveRoleRequest request, CancellationToken cancellationToken)
+    {
+        var role = new LyraRole { Id = Guid.NewGuid(), Name = request.Name.Trim(), CreatedAt = time.GetUtcNow().UtcDateTime };
         db.Roles.Add(role);
         var permissions = Requested(request);
         AddPermissions(role.Id, permissions);
@@ -37,8 +48,25 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
         return ToSummary(role, permissions);
     }
 
-    public Task<Outcome<RoleSummary>> UpdateAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken) =>
-        db.SerializedForRoleAsync(roleId, token => UpdateSerializedAsync(roleId, request, token), cancellationToken);
+    // Another request can take the name after the check: the unique index then refuses the save, and its transaction is rolled back before
+    // the name is looked up again. Any other failure goes through as it is.
+    private async Task<Outcome<RoleSummary>> UnlessNameTakenAsync(
+        Task<Outcome<RoleSummary>> save, SaveRoleRequest? request, Guid? roleId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await save.ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            if (!await IsNameTakenAsync(request!.Name.Trim(), roleId, cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+
+            return IdentityErrors.RoleNameTaken;
+        }
+    }
 
     public Task<IdentityError?> DeleteAsync(Guid roleId, CancellationToken cancellationToken) =>
         db.SerializedForRoleAsync(roleId, token => DeleteSerializedAsync(roleId, token), cancellationToken);
@@ -173,10 +201,11 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
             return IdentityErrors.Validation($"The permission '{undeclared[0]}' is not declared by the application.");
         }
 
-        var name = request.Name.Trim();
-        var taken = await db.Roles.AnyAsync(role => role.Name == name && role.Id != roleId, cancellationToken).ConfigureAwait(false);
-        return taken ? IdentityErrors.Validation("A role already uses this name.") : null;
+        return await IsNameTakenAsync(request.Name.Trim(), roleId, cancellationToken).ConfigureAwait(false) ? IdentityErrors.RoleNameTaken : null;
     }
+
+    private Task<bool> IsNameTakenAsync(string name, Guid? exceptRoleId, CancellationToken cancellationToken) =>
+        db.Roles.AnyAsync(role => role.Name == name && role.Id != exceptRoleId, cancellationToken);
 
     private async Task<IdentityError?> ValidateAssignmentAsync(AssignRoleRequest request, CancellationToken cancellationToken)
     {

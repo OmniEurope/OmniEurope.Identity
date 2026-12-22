@@ -22,6 +22,8 @@ project uses Semantic Versioning.
    no cleaning: a role assignment repeated for the same user, role and organization reads as one and is removed with its
    copies, and an owner role left by someone who is no longer a member no longer counts as an owner. An organization that
    lost its last member that way gets a new owner from an administrator.
+6. **Clients that read the error of a role save** get 409 `role_name_taken` for a taken name, where they got 400
+   `validation_failed`. Clients of the user administration handle one more answer, 409 `last_administrator`.
 
 ### Breaking
 
@@ -32,6 +34,10 @@ project uses Semantic Versioning.
 - `POST organizations/{organizationId}/members` only adds. The address of someone who is a member already is refused
   with 409 `already_member` (`IdentityErrorCodes.AlreadyMember`) and changes nothing, administrators included; it
   replaced the member's roles before. Roles change through the new `PUT` route below.
+- Creating a role with a taken name, or renaming one to it, answers 409 `role_name_taken`
+  (`IdentityErrorCodes.RoleNameTaken`) instead of 400 `validation_failed`.
+- Disabling the last active administrator, or taking its flag away, is refused with 409 `last_administrator`
+  (`IdentityErrorCodes.LastAdministrator`).
 
 ### Added
 
@@ -51,6 +57,17 @@ project uses Semantic Versioning.
 
 ### Security
 
+- Changing or resetting a password is one transaction with closing the sessions and ending the pending reset links and
+  second steps. An interrupted request could leave the new password with the old sessions open, or spend a reset link for
+  nothing.
+- A sign-in, or its second step, that was checked against the old password while the password changed no longer opens a
+  session or a second step that survives the change, and the rehash of an older hash at sign-in no longer writes the old
+  password over the new one. Of two changes checked against the same password, the later one is refused instead of
+  replacing the first.
+- Turning the authenticator on or off with a password that changes meanwhile is refused: someone who had the old password
+  and an open session could otherwise lock the owner out just after the change. An administrator who resets an
+  authenticator also closes the session of a second step running at that moment.
+- Two administrators who remove or disable each other at the same moment no longer leave the application without any.
 - An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
   organization and reading the member listing: neither creating an organization nor adding by address is open to it.
 - With `Impersonation.AllowOrganizationManagers` on, an organization manager who may not create organizations can no
@@ -64,17 +81,25 @@ project uses Semantic Versioning.
 - Giving a role (`admin/role-assignments`) or a resource grant in an organization runs one after the other with its member
   changes: neither outlives a removal running at the same moment, and only a member counts as an owner. An owner role left
   behind let the last real owner leave.
-- The impersonation policy reads everything it compares on one state of the database: a permission moved from one
-  organization to another during the check is no longer missed.
+- The impersonation policy reads everything it compares in one repeatable read transaction. On PostgreSQL and SQLite, a
+  permission moved from one organization to another during the check is no longer missed. On SQL Server it still can be:
+  see Known limitations in the README.
 - The administrator flag of a bootstrap address is given by one conditional statement: a sign-in, a confirmation, a
   password reset or a startup running while an administrator removes the flag no longer gives it back.
 
 ### Fixed
 
+- Two roles created with, or renamed to, one name at the same moment: the later request answers 409 `role_name_taken`
+  instead of failing with a 500.
 - The same role assignment or resource grant sent twice at the same moment is written once, application-wide ones included,
   and a change retried by the execution strategy after a transient error no longer writes its rows twice.
 - The organizations page clears the members, the role editor and the "View as" form as soon as another organization is
   opened, and ignores the late answers of the previous one.
+
+### Documentation
+
+- The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
+  (what goes with the row, what stays, and which checks it must make itself).
 
 ## [1.0.0]
 
