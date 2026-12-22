@@ -174,8 +174,8 @@ with its own level). What they give depends on the provider:
 The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
 ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
 one. Case is ignored (see Known limitations for the letters that share an upper case, and Bootstrap administrators for the
-stricter rule there, which the links and the addition of a member follow too), and no character outside ASCII counts as an ASCII one: `boſſ@example.com`, written with the long s
-(U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
+stricter rule there, which the links and the addition of a member follow too), and no character outside ASCII counts as an
+ASCII one: `boſſ@example.com`, written with the long s (U+017F) whose upper case is `S`, is not `boss@example.com`. The unique index still uses the collation of the database: an
 address it takes for a registered one cannot be registered, and is answered like a known address, without any e-mail. Role
 names follow the index too (409 `role_name_taken`); they give no right, the permissions of the role do. The database compares
 the permission keys and the resource types and identifiers: see Known limitations.
