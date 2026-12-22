@@ -33,7 +33,9 @@ internal static class InputRules
 
     /// <summary>
     /// True when the two addresses are the same letters, case ignored: the same normalized form, and the same invariant lower case. The
-    /// upper case alone is shared by distinct letters (the Greek final sigma and sigma, the micro sign and mu), which are other mailboxes.
+    /// upper case alone is shared by distinct letters (the Greek final sigma and sigma, the micro sign and mu), so the package keeps such
+    /// addresses apart. In the part before the @ they can name two mailboxes. In a domain name, the IDNA mapping of UTS #46 reads the micro
+    /// sign as mu (but keeps the two sigmas apart); the package does not apply that mapping.
     /// An address in capitals stands for the ordinary small letters: a capital sigma is never a final one.
     /// </summary>
     public static bool IsSameAddress(string first, string second) => string.Equals(MailboxOf(first), MailboxOf(second), StringComparison.Ordinal);
