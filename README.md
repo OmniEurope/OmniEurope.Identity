@@ -126,13 +126,21 @@ with registration closed, an account the application creates itself must have `E
 
 The address of the account must be the listed one, spaces around it and case ignored: both have the same invariant upper
 case (as in "Changing an address") **and** the same invariant lower case. The upper case alone is not enough, because distinct
-letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma), and so are
-addresses that differ by `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
+letters share one: `boss@νίκοσ.example` is another mailbox than `boss@νίκος.example` (sigma and final sigma). The same rule
+tells apart `μ` (U+03BC) and the micro sign `µ` (U+00B5), `β` and `ϐ`, `в` and `ᲀ`. What still matches is one small
 letter and its capital, and the three forms of the digraphs `Ǆ`, `Ǉ`, `Ǌ` and `Ǳ` (`Ǆ`, `ǅ`, `ǆ`).
 
+In a domain name, the last three pairs are not two domains: the IDNA mapping of UTS #46 turns the micro sign `µ` into `μ`,
+`ϐ` into `β` and `ᲀ` into `в`, so both spellings name one domain (sigma and final sigma stay two domains). The package
+compares an address as it is written and does not apply that mapping: `boss@µ.example` is not the listed `boss@μ.example`.
+List the domain with the letters the account uses.
+
 List the address as the account writes it. In capitals, a letter stands for its ordinary small form: `ΝΊΚΟΣ` promotes
-`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. When a confirmed account is refused only for its letters,
-the startup logs a warning with the identifier of the account, not its address.
+`νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. Only the startup says when an account is refused for
+its letters: at each start, it logs one warning, with the identifier of the account and not its address, for every account
+that is confirmed, is not an administrator, was never promoted by the list and is refused for that reason alone. A
+confirmation, a password reset or a sign-in refuses it without a log line, and an account that is an administrator already
+is never named.
 
 ### Changing an address
 
@@ -577,7 +585,8 @@ gate expects exactly one report per test project.
   registration route.
 - `locked_out` is answered only for an existing account.
 - Two addresses that have the same upper case cannot both have an account, even when they are two mailboxes: `νίκος@example.com`
-  and `νίκοσ@example.com`, or an address with `μ` and the same with the micro sign `µ`. The first one registered keeps the account.
+  and `νίκοσ@example.com`, or an address with `μ` before the `@` and the same with the micro sign `µ`. The first one registered
+  keeps the account.
   Registering the second is refused like any known address, and signing in or asking for a link with it reaches the first
   account: its password is still needed, and the links go to the mailbox of that account, never to the address typed. Adding a
   member with it adds nobody and answers like an address without an account; in capitals, `ΝΊΚΟΣ` adds `νίκοσ`, never `νίκος`.

@@ -64,9 +64,12 @@ project uses Semantic Versioning.
 
 ### Added
 
-- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form.
+- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form, and the
+  sentences of `already_member`, `last_administrator` and `role_name_taken` in `IdentityMessages.Describe`.
 - The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
-  with the built-in permission `identity.organization.create`; it counts only when given application-wide.
+  with the built-in permission `identity.organization.create` (`IdentityPermissions.CreateOrganization`); it counts only
+  when given application-wide. A role that already uses the name is left as it is, and the startup logs a warning when it
+  does not carry the permission.
 - `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
   `UserProfile.CanCreateOrganizations`.
 - `PUT organizations/{organizationId}/members/{userId}/roles` (`SetOrganizationMemberRolesRequest`) and
@@ -141,6 +144,8 @@ project uses Semantic Versioning.
   see Known limitations in the README.
 - The administrator flag of a bootstrap address is given by one conditional statement: a sign-in, a confirmation, a
   password reset or a startup running while an administrator removes the flag no longer gives it back.
+- Adding a member first deletes the roles and resource grants an earlier version left behind for that user in the
+  organization: they do not come back with the new membership.
 
 ### Fixed
 
@@ -162,7 +167,11 @@ project uses Semantic Versioning.
 
 - The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
   (what goes with the row, what stays, and which checks it must make itself) or changes its address, and what a collation
-  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account.
+  that ignores accents or case changes. It also says that two addresses with the same upper case cannot both have an account,
+  which letters a domain name treats as one while the package does not, and when the startup names an account refused as a
+  bootstrap administrator.
+- The threat models under `docs/security/` cover the organization creator role, adding a member by address and changing
+  roles.
 
 ## [1.0.0]
 
