@@ -7,6 +7,20 @@ namespace LyraEuropa.Identity.Tests;
 public sealed class TwoFactorRaceTests
 {
     private const string Email = "owner@example.test";
+    private const string AlreadyOn = "The authenticator is already on; turn it off first.";
+
+    [Theory]
+    [InlineData(false, "Set the authenticator up first.")]
+    [InlineData(true, AlreadyOn)]
+    public async Task Turning_it_on_says_whether_it_is_already_on_or_not_set_up_yet(bool on, string expected)
+    {
+        await using var host = await StartAsync();
+        var session = on ? (await EnableAsync(host, Email)).Session : await host.SignInAsync(Email);
+
+        var answer = await host.PostAsync(IdentityRoutes.TwoFactorEnable, new TwoFactorEnableRequest("123456", Password), session.AccessToken);
+
+        Assert.Equal(expected, await AssertProblemAsync(answer, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
+    }
 
     [Fact]
     public async Task A_setup_running_while_the_authenticator_is_turned_on_is_refused_and_keeps_its_secret()
@@ -26,7 +40,7 @@ public sealed class TwoFactorRaceTests
         host.Time.Advance(TimeSpan.FromSeconds(30));
         var step = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(await ChallengeAsync(host, Email), CodeNow(host, mine)));
         Assert.Equal(HttpStatusCode.OK, step.StatusCode);
-        await AssertProblemAsync(setup, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+        Assert.Equal(AlreadyOn, await AssertProblemAsync(setup, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
     }
 
     // The setup is stopped just before it writes its secret: the other request runs before it when nothing holds it back, else after it.
@@ -73,7 +87,7 @@ public sealed class TwoFactorRaceTests
 
         Assert.Equal(1, hook.Fired);
         var codes = (await ReadAsync<RecoveryCodesResponse>(first!)).Codes;
-        await AssertProblemAsync(late, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed);
+        Assert.Equal(AlreadyOn, await AssertProblemAsync(late, HttpStatusCode.BadRequest, IdentityErrorCodes.ValidationFailed));
         var step = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(await ChallengeAsync(host, Email), codes[0]));
         Assert.Equal(HttpStatusCode.OK, step.StatusCode);
     }

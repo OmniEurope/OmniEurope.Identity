@@ -48,7 +48,7 @@ internal sealed class EmailFlowService(
             return false;
         }
 
-        var token = tokens.Issue(user.Id, IdentityTokenPurpose.PasswordReset, Email.ResetTokenLifetime);
+        var token = tokens.IssueLink(user, IdentityTokenPurpose.PasswordReset, Email.ResetTokenLifetime);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await sender.SendPasswordResetAsync(user.Email, BuildLink(Email.ResetPasswordPath, token), cancellationToken).ConfigureAwait(false);
         return true;
@@ -62,7 +62,7 @@ internal sealed class EmailFlowService(
             return;
         }
 
-        var token = tokens.Issue(user.Id, IdentityTokenPurpose.EmailConfirmation, Email.ConfirmationTokenLifetime);
+        var token = tokens.IssueLink(user, IdentityTokenPurpose.EmailConfirmation, Email.ConfirmationTokenLifetime);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await sender.SendEmailConfirmationAsync(user.Email, BuildLink(Email.ConfirmEmailPath, token), cancellationToken).ConfigureAwait(false);
     }
@@ -87,19 +87,20 @@ internal sealed class EmailFlowService(
 
         // Hashing is slow: it runs before the account is locked.
         var newHash = hasher.HashPassword(request.NewPassword);
-        return await db.SerializedForUserAsync(link.UserId, token => ResetSerializedAsync(request.Token, newHash, token), cancellationToken).ConfigureAwait(false);
+        return await db.SerializedForUserAsync(link.UserId, token => ResetSerializedAsync(link.UserId, request.Token, newHash, token), cancellationToken).ConfigureAwait(false);
     }
 
     // The link is used here, under the lock: another use of it, or a password change that ended it, may have come first. An account deleted
-    // meanwhile took its links with it.
-    private async Task<IdentityError?> ResetSerializedAsync(string resetToken, string newHash, CancellationToken cancellationToken)
+    // meanwhile took its links with it, and one whose address changed no longer accepts the links sent to the previous one.
+    private async Task<IdentityError?> ResetSerializedAsync(Guid userId, string resetToken, string newHash, CancellationToken cancellationToken)
     {
-        if (await tokens.ConsumeAsync(resetToken, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false) is not { } userId)
+        var user = await db.ReadUserAsync(userId, cancellationToken).ConfigureAwait(false);
+        if (user is null || !UserTokenService.WasSentToAddressOf(user, resetToken)
+            || await tokens.ConsumeAsync(resetToken, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false) is null)
         {
             return IdentityErrors.InvalidToken;
         }
 
-        var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
         user.PasswordHash = newHash;
         user.EmailConfirmed = true; // The link reached the inbox: the address is proved.
         LockoutTracker.Reset(user);
@@ -135,25 +136,25 @@ internal sealed class EmailFlowService(
 
         var acceptedHash = user.PasswordHash;
         return await db.SerializedForUserAsync(
-            user.Id, inner => ConfirmSerializedAsync(token!.Id, user, acceptedHash, request.Password, inner), cancellationToken).ConfigureAwait(false);
+            user.Id, inner => ConfirmSerializedAsync(token!.Id, user, acceptedHash, request, inner), cancellationToken).ConfigureAwait(false);
     }
 
-    // Under the lock, with the account read again: a password changed since it was checked no longer confirms the address, and an account
-    // deleted meanwhile took its links with it.
+    // Under the lock, with the account read again: a password changed since it was checked no longer confirms the address, an account deleted
+    // meanwhile took its links with it, and a link sent to another address than the one the account has now proves nothing about it.
     private async Task<IdentityError?> ConfirmSerializedAsync(
-        Guid tokenId, LyraUser user, string? acceptedHash, string password, CancellationToken cancellationToken)
+        Guid tokenId, LyraUser user, string? acceptedHash, ConfirmEmailRequest request, CancellationToken cancellationToken)
     {
         if (!await db.ReloadAsync(user, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidToken;
         }
 
-        if (!PasswordChecks.IsStillAccepted(hasher, user, acceptedHash, password))
+        if (!PasswordChecks.IsStillAccepted(hasher, user, acceptedHash, request.Password))
         {
             return IdentityErrors.WrongCurrentPassword;
         }
 
-        if (!await tokens.TryConsumeAsync(tokenId, cancellationToken).ConfigureAwait(false))
+        if (!UserTokenService.WasSentToAddressOf(user, request.Token) || !await tokens.TryConsumeAsync(tokenId, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidToken;
         }
@@ -171,7 +172,7 @@ internal sealed class EmailFlowService(
         }
 
         var normalized = InputRules.NormalizeEmail(email!);
-        return await db.Users.FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        return await IdentityDb.FindByAddressAsync(db.Users, normalized, cancellationToken).ConfigureAwait(false);
     }
 
     // Built only from the configured public address, never from the request host, so a forged Host header cannot redirect the link.

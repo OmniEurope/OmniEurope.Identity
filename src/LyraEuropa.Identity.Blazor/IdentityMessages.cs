@@ -53,6 +53,15 @@ public static class IdentityMessages
         errorCode == IdentityErrorCodes.InvalidCredentials ? "Wrong password." : Describe(errorCode);
 
     /// <summary>
+    /// Sentence for an error code answered to setting the authenticator up, turning it on or turning it off. The form sends every field, so a
+    /// refused state is the authenticator itself: another session of the account turned it on, or removed its secret, meanwhile.
+    /// </summary>
+    /// <param name="errorCode">Value of <see cref="IdentityCallResult.ErrorCode"/>.</param>
+    public static string DescribeForAuthenticator(string? errorCode) => errorCode == IdentityErrorCodes.ValidationFailed
+        ? "The authenticator was changed in another session. Reload this page to see whether it is on."
+        : DescribeForCurrentPassword(errorCode);
+
+    /// <summary>
     /// Sentence for an error code answered to the second sign-in step: a refused token is the sign-in itself, expired or already
     /// used, never an e-mail link.
     /// </summary>

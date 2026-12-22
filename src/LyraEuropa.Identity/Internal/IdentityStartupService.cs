@@ -67,7 +67,8 @@ internal sealed class IdentityStartupService(IServiceScopeFactory scopes) : IHos
 
     // Creates the organization creator role when no role uses its name, saved on its own like the owner role. A role that already uses
     // the name is left as administrators made it: they may have narrowed it on purpose. When it does not carry the creation permission,
-    // the startup says so, since giving it then lets nobody create an organization.
+    // the startup says so, since giving it then lets nobody create an organization. The database compares the names here, as its unique
+    // index does: a role it takes for this one would refuse the creation, and is left alone too. The name gives no right, the permission does.
     private static async Task EnsureCreatorRoleAsync(
         IdentityDb db, LyraIdentityOptions options, TimeProvider time, ILogger logger, CancellationToken cancellationToken)
     {

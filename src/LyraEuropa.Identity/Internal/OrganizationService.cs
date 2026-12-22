@@ -211,7 +211,7 @@ internal sealed class OrganizationService(
         // From here on the account decides. A member is refused before its confirmation is read, so the answer tells no more than the
         // listing; an address no account may join with changes nothing and answers as the success below.
         var normalized = InputRules.NormalizeEmail(request!.Email);
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.NormalizedEmail == normalized, cancellationToken).ConfigureAwait(false);
+        var user = await IdentityDb.FindByAddressAsync(db.Users.AsNoTracking(), normalized, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return null;

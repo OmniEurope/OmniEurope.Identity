@@ -46,6 +46,29 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
     }
 
     /// <summary>
+    /// The user as its row has it now, null when there is none. The application shares the context and may have loaded the account before the
+    /// request took the lock: a query would answer that copy as it was, so it is read again, dropping any change not saved.
+    /// </summary>
+    public Task<LyraUser?> ReadUserAsync(Guid userId, CancellationToken cancellationToken) => ReadCommittedAsync(Users, userId, cancellationToken);
+
+    /// <summary>The role as its row has it now, like <see cref="ReadUserAsync"/>.</summary>
+    public Task<LyraRole?> ReadRoleAsync(Guid roleId, CancellationToken cancellationToken) => ReadCommittedAsync(Roles, roleId, cancellationToken);
+
+    /// <summary>
+    /// The account that uses exactly this normalized address. The database alone never selects an account by its address: under a collation
+    /// that ignores accents or case it also finds the account of an address that only looks like it. The caller says how the account is read:
+    /// <see cref="Users"/> to change it, the same without tracking to decide on the committed row.
+    /// </summary>
+    public static async Task<LyraUser?> FindByAddressAsync(IQueryable<LyraUser> users, string normalizedEmail, CancellationToken cancellationToken)
+    {
+        var found = await users.Where(user => user.NormalizedEmail == normalizedEmail).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return found.Find(user => UsesAddress(user, normalizedEmail));
+    }
+
+    /// <summary>True when the account uses exactly this normalized address, whatever the collation of the database.</summary>
+    public static bool UsesAddress(LyraUser user, string normalizedEmail) => string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal);
+
+    /// <summary>
     /// Runs the work in a read committed transaction whose first statement writes the organization row, so the works of one organization
     /// run one after the other: the database keeps the written row locked until the commit, and the statements of the next work, run once
     /// it gets the lock, see what the previous one committed. A check followed by a change (keeping at least one owner) is then decided on
@@ -69,7 +92,7 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
 
     /// <summary>
     /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row. Whatever writes a password, or opens
-    /// a session or a pending second step on the strength of one, runs here and first reads the user again.
+    /// a session or a pending second step on the strength of one, runs here and first reads the user again (<see cref="ReadUserAsync"/>).
     /// </summary>
     public Task<T> SerializedForUserAsync<T>(Guid userId, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         SerializedAsync(token => LockUserAsync(userId, token), work, cancellationToken);
@@ -98,7 +121,8 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
 
     /// <summary>
     /// The administrators the sign-in accepts under the configured options: enabled, with a password, and with a confirmed address when
-    /// confirmation is required. A lockout ends by itself, so it does not count.
+    /// confirmation is required. A lockout ends by itself, so a locked administrator is one of them. So is one whose authenticator can no
+    /// longer be read (lost key ring): only the keys tell, never the row, so the rule cannot see it.
     /// </summary>
     public IQueryable<LyraUser> AdministratorsWhoCanSignIn
     {
@@ -146,6 +170,17 @@ internal sealed class IdentityDb(DbContext context, IdentityFeatureState feature
     /// </summary>
     public Task<T> OnOneStateAsync<T>(Func<CancellationToken, Task<T>> reads, CancellationToken cancellationToken) =>
         InTransactionAsync(IsolationLevel.RepeatableRead, reads, cancellationToken);
+
+    private async Task<T?> ReadCommittedAsync<T>(DbSet<T> rows, Guid id, CancellationToken cancellationToken)
+        where T : class
+    {
+        if (rows.Local.FindEntry(id) is { } loaded)
+        {
+            return await ReloadAsync(loaded.Entity, cancellationToken).ConfigureAwait(false) ? loaded.Entity : null;
+        }
+
+        return await rows.FindAsync([id], cancellationToken).ConfigureAwait(false);
+    }
 
     private Task<T> SerializedAsync<T>(Func<CancellationToken, Task<int>> lockRow, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         InTransactionAsync(

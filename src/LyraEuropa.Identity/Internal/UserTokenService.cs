@@ -7,9 +7,22 @@ namespace LyraEuropa.Identity.Internal;
 internal sealed class UserTokenService(IdentityDb db, TimeProvider time)
 {
     /// <summary>Adds a token; the caller saves the changes.</summary>
-    public string Issue(Guid userId, IdentityTokenPurpose purpose, TimeSpan lifetime)
+    public string Issue(Guid userId, IdentityTokenPurpose purpose, TimeSpan lifetime) => Add(SecureTokens.Create(), userId, purpose, lifetime);
+
+    /// <summary>Adds a token to send to the address of the user, and bound to it; the caller saves the changes.</summary>
+    public string IssueLink(LyraUser user, IdentityTokenPurpose purpose, TimeSpan lifetime) => Add(SecureTokens.CreateFor(AddressOf(user)), user.Id, purpose, lifetime);
+
+    /// <summary>
+    /// True when the link was sent to the address the user has now. The application may have changed it since: the link then proves another
+    /// mailbox. A link sent by version 1.0.0 does not say where it was sent, and is refused.
+    /// </summary>
+    public static bool WasSentToAddressOf(LyraUser user, string token) => SecureTokens.IsFor(token.Trim(), AddressOf(user));
+
+    // Both columns: the mail goes to one, the other one signs in and decides who is a bootstrap administrator.
+    private static string AddressOf(LyraUser user) => $"{InputRules.NormalizeEmail(user.Email)}\n{user.NormalizedEmail}";
+
+    private string Add(string token, Guid userId, IdentityTokenPurpose purpose, TimeSpan lifetime)
     {
-        var token = SecureTokens.Create();
         var now = time.GetUtcNow().UtcDateTime;
         db.UserTokens.Add(new LyraUserToken
         {

@@ -74,7 +74,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
     // Writes the difference only, in one save: a permission the role keeps is never removed, and a role saved unchanged writes nothing.
     private async Task<Outcome<RoleSummary>> UpdateSerializedAsync(Guid roleId, SaveRoleRequest? request, CancellationToken cancellationToken)
     {
-        var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
+        var role = await db.ReadRoleAsync(roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
         {
             return RoleNotFound;
@@ -97,7 +97,7 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
 
     private async Task<IdentityError?> DeleteSerializedAsync(Guid roleId, CancellationToken cancellationToken)
     {
-        var role = await db.Roles.FirstOrDefaultAsync(candidate => candidate.Id == roleId, cancellationToken).ConfigureAwait(false);
+        var role = await db.ReadRoleAsync(roleId, cancellationToken).ConfigureAwait(false);
         if (role is null)
         {
             return RoleNotFound;
@@ -204,6 +204,8 @@ internal sealed class RoleService(IdentityDb db, OrganizationRights rights, IOpt
         return await IsNameTakenAsync(request.Name.Trim(), roleId, cancellationToken).ConfigureAwait(false) ? IdentityErrors.RoleNameTaken : null;
     }
 
+    // Compared by the database on purpose: its unique index decides which names are free, look-alikes included. A name only ever refuses a
+    // save; the rights of a role are its permissions.
     private Task<bool> IsNameTakenAsync(string name, Guid? exceptRoleId, CancellationToken cancellationToken) =>
         db.Roles.AnyAsync(role => role.Name == name && role.Id != exceptRoleId, cancellationToken);
 

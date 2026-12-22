@@ -36,8 +36,8 @@ public sealed class CommandCounter : DbCommandInterceptor
     }
 
     private void Keep(DbCommand command) =>
-        commands.Enqueue(new Statement(command.CommandText, [.. command.Parameters.Cast<DbParameter>().Select(parameter => parameter.Value).OfType<Guid>()]));
+        commands.Enqueue(new Statement(command.CommandText, [.. command.Parameters.Cast<DbParameter>().Select(parameter => parameter.Value).OfType<Guid>()], command.Transaction));
 
-    /// <summary>One command: its text and the identifiers among its parameters.</summary>
-    public sealed record Statement(string Text, IReadOnlyList<Guid> Identifiers);
+    /// <summary>One command: its text, the identifiers among its parameters and the transaction it ran in, null outside of one.</summary>
+    public sealed record Statement(string Text, IReadOnlyList<Guid> Identifiers, DbTransaction? Transaction);
 }

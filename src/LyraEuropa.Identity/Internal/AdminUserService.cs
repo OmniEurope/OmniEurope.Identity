@@ -73,7 +73,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
     private async Task<Outcome<UserSummary>> ChangeAsync(
         Guid userId, IReadOnlyList<Guid> administrators, bool takesAway, Action<LyraUser> change, CancellationToken cancellationToken)
     {
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        var user = await db.ReadUserAsync(userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return UserNotFound;
@@ -118,7 +118,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
     // Under the lock, a second step running at the same moment opened its session before, and it is closed here, or finds no authenticator.
     private async Task<Outcome<UserSummary>> ResetTwoFactorSerializedAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        var user = await db.ReadUserAsync(userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return UserNotFound;

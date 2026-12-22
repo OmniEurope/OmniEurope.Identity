@@ -24,6 +24,15 @@ project uses Semantic Versioning.
    lost its last member that way gets a new owner from an administrator.
 6. **Clients that read the error of a role save** get 409 `role_name_taken` for a taken name, where they got 400
    `validation_failed`. Clients of the user administration handle one more answer, 409 `last_administrator`.
+7. **An owner role named `OrganizationCreator`.** With organizations on, the host refuses to start when
+   `Organizations.CreatorRoleName` equals `Organizations.OwnerRoleName`, is blank, has a leading or trailing space or more
+   than 100 characters. An application that named its owner role `OrganizationCreator` sets `CreatorRoleName` to another
+   name before the upgrade.
+8. **Links sent before the upgrade** and not used yet (address confirmation, password reset) answer 400 `invalid_token`:
+   they do not say which address they were sent to. The user asks for a new one.
+9. **Accounts the application writes itself** need `NormalizedEmail` to be exactly the address, trimmed, in invariant upper
+   case (`ToUpperInvariant`). A value written another way was found when the collation of the database ignores case; it is
+   no longer. An application that changes an address follows "Changing an address" in the README.
 
 ### Breaking
 
@@ -39,9 +48,14 @@ project uses Semantic Versioning.
 - Disabling an enabled administrator, or taking its flag away, while no other administrator can sign in is refused with
   409 `last_administrator` (`IdentityErrorCodes.LastAdministrator`). One who can sign in is enabled, has a password and,
   when e-mail confirmation is required, a confirmed address.
+- With organizations on, a blank, padded or too long `Organizations.CreatorRoleName`, or one equal to
+  `Organizations.OwnerRoleName`, stops the start.
+- A confirmation or password reset link is refused (400 `invalid_token`) once the address of the account is no longer the
+  one it was sent to, and so is a link sent by 1.0.0.
 
 ### Added
 
+- `IdentityMessages.DescribeForAuthenticator`, the sentence of an error answered to the authenticator form.
 - The organization creator role (`Organizations.CreatorRoleName`, `OrganizationCreator` by default), created at startup
   with the built-in permission `identity.organization.create`; it counts only when given application-wide.
 - `LyraIdentity.OrganizationCreator` policy (`LyraIdentityDefaults.OrganizationCreatorPolicy`) and
@@ -74,6 +88,16 @@ project uses Semantic Versioning.
   replacing the recovery codes answered to the first.
 - Confirming an address is one transaction: an interrupted request no longer spends the link without confirming the
   address, and a password that changes while the confirmation is checked against the old one refuses it.
+- An address is compared exactly before it selects an account or makes it administrator, whatever the collation of the
+  database. Under a collation that ignores accents or case, an address that only looks like another one signed in to its
+  account and received its links, and adding a member by address could add the look-alike.
+- A link proves the mailbox it was sent to, and only that one. When the application changed the address of an account, a
+  link sent to the previous address confirmed the new one, promoted it when it was a bootstrap address, or reset the
+  password.
+- A change that waits for a lock decides on the committed account or role even when the application had loaded it on the same
+  context before (a middleware of its own). A setup could replace the secret of an authenticator turned on meanwhile, a
+  second step could open a session on an account disabled meanwhile, and resetting an authenticator, enabling an account,
+  ending a lockout by a password reset or saving a role could answer a success without writing it.
 - Two administrators who remove or disable each other at the same moment no longer leave the application without any
   administrator who can sign in.
 - An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
@@ -97,6 +121,8 @@ project uses Semantic Versioning.
 
 ### Fixed
 
+- Turning on an authenticator that is already on says so, instead of asking to set it up first, and the profile page says
+  that another session changed the authenticator, instead of a missing or malformed field.
 - A startup that promotes several bootstrap addresses writes one account at a time, in identifier order: it can no longer
   deadlock with an administration change that locks several accounts.
 - Two roles created with, or renamed to, one name at the same moment: the later request answers 409 `role_name_taken`
@@ -109,7 +135,8 @@ project uses Semantic Versioning.
 ### Documentation
 
 - The README says what each database provider guarantees and which ones are tested, and how an application deletes an account
-  (what goes with the row, what stays, and which checks it must make itself).
+  (what goes with the row, what stays, and which checks it must make itself) or changes its address, and what a collation
+  that ignores accents or case changes.
 
 ## [1.0.0]
 

@@ -24,17 +24,17 @@ internal sealed class TwoFactorService(
 {
     private const int SecretBytes = 20;
     private const string SetUpFirst = "Set the authenticator up first.";
+    private const string AlreadyOn = "The authenticator is already on; turn it off first.";
     private readonly IDataProtector secretProtector = protection.CreateProtector("OmniEurope.Identity.TwoFactorSecret.v1");
     private readonly IDataProtector recoveryKeyProtector = protection.CreateProtector("OmniEurope.Identity.RecoveryCodeKey.v1");
 
     /// <summary>
     /// Loads the user for a step that only exists while the feature is on: the feature-disabled error comes first, whoever the user is,
-    /// then the validation error when the user is in a state the step refuses.
+    /// then the validation error when the user is in a state the step refuses (<paramref name="refusal"/> says why, null when it accepts it).
     /// </summary>
     private async Task<Outcome<LyraUser>> LoadWhenEnabledAsync(
         Guid userId,
-        Func<LyraUser, bool> refused,
-        string refusal,
+        Func<LyraUser, string?> refusal,
         CancellationToken cancellationToken)
     {
         if (!options.Value.TwoFactor.Enabled)
@@ -42,13 +42,13 @@ internal sealed class TwoFactorService(
             return IdentityErrors.FeatureDisabled;
         }
 
-        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        var user = await db.ReadUserAsync(userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
             return IdentityErrors.SessionExpired;
         }
 
-        return refused(user) ? IdentityErrors.Validation(refusal) : user;
+        return refusal(user) is { } refused ? IdentityErrors.Validation(refused) : user;
     }
 
     /// <summary>
@@ -60,11 +60,7 @@ internal sealed class TwoFactorService(
 
     private async Task<Outcome<TwoFactorSetupResponse>> SetupSerializedAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var loaded = await LoadWhenEnabledAsync(
-            userId,
-            current => current.TwoFactorEnabled,
-            "The authenticator is already on; turn it off first.",
-            cancellationToken).ConfigureAwait(false);
+        var loaded = await LoadWhenEnabledAsync(userId, current => current.TwoFactorEnabled ? AlreadyOn : null, cancellationToken).ConfigureAwait(false);
         if (loaded.Error is not null)
         {
             return loaded.Error;
@@ -84,8 +80,7 @@ internal sealed class TwoFactorService(
     {
         var loaded = await LoadWhenEnabledAsync(
             userId,
-            current => current.TwoFactorEnabled || current.TwoFactorSecret is null,
-            SetUpFirst,
+            current => current switch { { TwoFactorEnabled: true } => AlreadyOn, { TwoFactorSecret: null } => SetUpFirst, _ => null },
             cancellationToken).ConfigureAwait(false);
         if (loaded.Error is not null)
         {
@@ -110,7 +105,7 @@ internal sealed class TwoFactorService(
     {
         if (user.TwoFactorEnabled)
         {
-            return IdentityErrors.Validation(SetUpFirst);
+            return IdentityErrors.Validation(AlreadyOn);
         }
 
         if (!await VerifyTotpAsync(user, code, cancellationToken).ConfigureAwait(false))

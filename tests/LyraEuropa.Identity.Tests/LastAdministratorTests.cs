@@ -152,8 +152,10 @@ public sealed class LastAdministratorTests
     }
 
     // On a server database the row locks make the two changes wait for each other: every active administrator and the target, in one order.
-    [Fact]
-    public async Task Removing_an_administrator_locks_every_active_one_before_it_decides()
+    [Theory]
+    [InlineData("flag", "IsAdministrator")]
+    [InlineData("disable", "IsDisabled")]
+    public async Task Removing_an_administrator_locks_every_active_one_before_it_decides(string how, string written)
     {
         var log = new CommandCounter();
         await using var host = await StartAsync(new HostSettings { Services = log.Register });
@@ -161,14 +163,16 @@ public sealed class LastAdministratorTests
         var bob = await host.SignInAdministratorAsync("bob@example.test");
         log.Reset();
 
-        var answer = await RemoveAsync(host, "flag", ann, bob.UserId);
+        var answer = await RemoveAsync(host, how, ann, bob.UserId);
 
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         var statements = log.Statements;
         var locks = Enumerable.Range(0, statements.Count).Where(index => CommandHook.IsUpdate(statements[index].Text, "users", "DisplayName")).ToList();
         Assert.Equal(new[] { ann.UserId, bob.UserId }.Order(), locks.Select(index => Assert.Single(statements[index].Identifiers)));
-        var write = Assert.Single(Enumerable.Range(0, statements.Count), index => CommandHook.IsUpdate(statements[index].Text, "users", "IsAdministrator"));
+        var write = Assert.Single(Enumerable.Range(0, statements.Count), index => CommandHook.IsUpdate(statements[index].Text, "users", written));
         Assert.True(write > locks[^1] + 1);
+        Assert.All([.. locks, write], index => Assert.Same(statements[locks[0]].Transaction, statements[index].Transaction));
+        Assert.NotNull(statements[write].Transaction);
     }
 
     private static async Task<TestSession> SignInConfirmedAdministratorAsync(IdentityTestHost host, string email)

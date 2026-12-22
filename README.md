@@ -57,8 +57,8 @@ creators. See [CHANGELOG.md](CHANGELOG.md).
 - **A confirmation is one change** too: using the link, confirming the address and promoting a bootstrap address are
   written together, or not at all when the request is interrupted, and the link then stays usable.
 - **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
-  an expiry. Asking for a link never reveals whether an account exists, and neither does registering while e-mail
-  confirmation is required (see Registration).
+  an expiry. A link works only while the account still has the address it was sent to. Asking for a link never reveals
+  whether an account exists, and neither does registering while e-mail confirmation is required (see Registration).
 - **Two-factor sign-in** with an authenticator application (TOTP, RFC 6238), optional per user, with single-use
   recovery codes stored as keyed hashes. A code is refused when it was already used in its time step.
 - **Organizations**: the organization a request works in is sent in a header and checked against the user's
@@ -97,7 +97,10 @@ app.MapGet("/projects", ListProjects).RequireIdentityPermission("project.read");
 
 The host refuses to start when the signing key is missing or shorter than 32 bytes, when e-mail confirmation is
 `Required` without an `IIdentityEmailSender`, when a sender is registered without `Email.PublicBaseUrl`, or when
-`BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required.
+`BootstrapAdministrators` is set while registration is open and e-mail confirmation is not required. With organizations
+on, it also refuses an `Organizations.CreatorRoleName` that is blank, has a leading or trailing space, has more than 100
+characters or equals `Organizations.OwnerRoleName`: an application whose owner role is named `OrganizationCreator` gives
+the creator role another name.
 
 `POST register` answers depend on e-mail confirmation:
 
@@ -121,6 +124,20 @@ removed. Because whoever registers an address first owns the account, the list n
 (an `IIdentityEmailSender` with `Email.ConfirmationMode` `Automatic` or `Required`) or `RegistrationOpen = false`;
 with registration closed, an account the application creates itself must have `EmailConfirmed` set to be promoted.
 
+### Changing an address
+
+No route changes the address of an account: an application that needs it writes the row itself, in one statement or one
+save:
+
+- `Email`, the new address, and `NormalizedEmail`, the same trimmed and in invariant upper case
+  (`email.Trim().ToUpperInvariant()`): sign-in, links, member additions and `BootstrapAdministrators` read the second one;
+- `EmailConfirmed` to false, unless the application proved the new address itself: the package cannot know it changed, and a
+  confirmed account whose new address is listed in `BootstrapAdministrators` becomes administrator at its next sign-in or at
+  the next startup.
+
+The links sent to the previous address then answer 400 `invalid_token`, reset links included: they prove a mailbox the
+account no longer uses. `POST email/resend` sends a confirmation link to the new one. The open sessions stay open.
+
 ### Database
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
@@ -135,10 +152,17 @@ with its own level). What they give depends on the provider:
 
 | Provider | Changes that lock a row first | Impersonation policy | Run by this project |
 | --- | --- | --- | --- |
-| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
+| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
 | SQLite | One after the other (one writing transaction at a time) | Reads one state of the database | The test suite |
 | SQL Server | One after the other, by its documented row locks. Without `READ_COMMITTED_SNAPSHOT`, a read waits for a row being written, so two changes can deadlock: the server fails one of them (error 1205), a 500 unless an execution strategy retries it | **May mix two states**: repeatable read only locks the rows already read, so a role or a permission added during the check can be missed (see Known limitations) | No |
 | MySQL, MariaDB (InnoDB) | One after the other, by their documented row locks | Reads one state, by their documented snapshot | No |
+
+The package compares addresses itself, exactly, before one selects an account or makes it administrator. A collation that
+ignores accents or case (the default of MySQL, and case on SQL Server) therefore never makes an address stand for another
+one. The unique index still uses that collation: an address it takes for a registered one cannot be registered, and is
+answered like a known address, without any e-mail. Role names follow the index too (409 `role_name_taken`); they give no
+right, the permissions of the role do. The database compares the permission keys and the resource types and identifiers: see
+Known limitations.
 
 ### Sessions
 
@@ -302,8 +326,10 @@ password and, when e-mail confirmation is required, a confirmed address. Removin
 disabling it, while no other one can sign in is 409 `last_administrator` and changes nothing. Since nobody acts on their
 own account, this happens when two administrators act on each other at the same moment (the first change passes, the second
 is refused), or when the administrator who asks could not sign in again (confirmation was turned on while its session was
-open): it confirms its address first. A lockout ends by itself, so a locked administrator counts. The rule covers these
-routes only, not an account the application changes or deletes in the database itself.
+open): it confirms its address first. A lockout ends by itself, so a locked administrator counts. So does an administrator
+whose authenticator can no longer be read (lost Data Protection keys), although it cannot finish signing in: the account row
+does not tell. After such a loss, reset the authenticators (`DELETE admin/users/{userId}/two-factor`) before removing an
+administrator. The rule covers these routes only, not an account the application changes or deletes in the database itself.
 
 ### Deleting a user
 
@@ -551,7 +577,11 @@ gate expects exactly one report per test project.
   concerned.
 - No test runs on SQL Server or MySQL, and the CI only runs SQLite: see Database for what is run where.
 - Losing the Data Protection key ring makes authenticators and recovery codes unusable until an administrator resets
-  them.
+  them. When every administrator uses an authenticator, no session of theirs is left and the ring cannot be restored, only
+  the application can turn one off, in the database.
+- The database compares permission keys, resource types and resource identifiers. Under a collation that ignores accents or
+  case, a grant on the resource `abc` also opens `ABC`: when the application gives such identifiers to different resources,
+  or declares such permission keys, it gives these columns a collation that tells them apart.
 - Rate limit counters live in the memory of each instance: behind N instances the effective limit is N times higher,
   and a restart resets them.
 - With organizations enabled, the organization check runs first in the pipeline, before the application's CORS and
