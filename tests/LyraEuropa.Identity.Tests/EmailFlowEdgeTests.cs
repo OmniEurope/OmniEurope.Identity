@@ -53,8 +53,7 @@ public sealed class EmailFlowEdgeTests
         var token = host.Email!.Last("confirm", "double-confirm@example.test").Token;
         HttpResponseMessage? first = null;
         // A second click on the link passes the password check and uses the link after this one checked the password, before it uses the link.
-        hook.Arm(
-            CommandHook.Updates("user_tokens", "ConsumedAt"),
+        hook.ArmBeforeTransaction(
             async () => first = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password)));
 
         var second = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password));

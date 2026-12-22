@@ -5,8 +5,8 @@ using LyraEuropa.Identity.Data;
 namespace LyraEuropa.Identity.Internal;
 
 /// <summary>
-/// User administration: list, disable, enable, reset link, administrator flag, authenticator reset. The last active administrator (an
-/// enabled account with the flag) is never disabled nor loses the flag, even when administrators act on each other at the same moment.
+/// User administration: list, disable, enable, reset link, administrator flag, authenticator reset. The change that would
+/// leave no administrator who can sign in is refused, even when administrators act on each other at the same moment.
 /// </summary>
 internal sealed class AdminUserService(IdentityDb db, SessionService sessions, EmailFlowService emails, TwoFactorService twoFactor)
 {
@@ -67,8 +67,9 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             cancellationToken).ConfigureAwait(false);
     }
 
-    // Refuses a change that takes the last active administrator away. The administrators given are locked: one still active here stays so
-    // until the commit. One promoted since they were read is not counted, so a refusal can only be too careful: the request can be sent again.
+    // Refuses to take an enabled administrator away when no other one can sign in. The administrators given are locked: one who can still
+    // sign in here can until the commit. One promoted or confirmed since they were read is not counted, so a refusal can only be too careful:
+    // the request can be sent again. The one taken away is protected even when it cannot sign in: it may be the only one left to confirm.
     private async Task<Outcome<UserSummary>> ChangeAsync(
         Guid userId, IReadOnlyList<Guid> administrators, bool takesAway, Action<LyraUser> change, CancellationToken cancellationToken)
     {
@@ -79,7 +80,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
         }
 
         if (takesAway && user is { IsAdministrator: true, IsDisabled: false }
-            && !await db.ActiveAdministrators.AnyAsync(other => other.Id != userId && administrators.Contains(other.Id), cancellationToken).ConfigureAwait(false))
+            && !await db.AdministratorsWhoCanSignIn.AnyAsync(other => other.Id != userId && administrators.Contains(other.Id), cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.LastAdministrator;
         }

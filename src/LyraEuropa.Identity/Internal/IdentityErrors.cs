@@ -57,7 +57,8 @@ internal static class IdentityErrors
         new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastOwner, "The organization must keep at least one owner.");
 
     public static IdentityError LastAdministrator { get; } =
-        new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastAdministrator, "The application must keep at least one active administrator.");
+        new(StatusCodes.Status409Conflict, IdentityErrorCodes.LastAdministrator,
+            "The application must keep at least one administrator who can sign in: enabled, with a password and, when confirmation is required, a confirmed address.");
 
     public static IdentityError RoleNameTaken { get; } =
         new(StatusCodes.Status409Conflict, IdentityErrorCodes.RoleNameTaken, "A role already uses this name.");

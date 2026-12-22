@@ -6,7 +6,8 @@ namespace LyraEuropa.Identity.Internal;
 
 /// <summary>The identity tables of the context the application registered.</summary>
 /// <param name="context">Context mapping the identity model.</param>
-internal sealed class IdentityDb(DbContext context)
+/// <param name="features">Tells whether signing in needs a confirmed address.</param>
+internal sealed class IdentityDb(DbContext context, IdentityFeatureState features)
 {
     public DbSet<LyraUser> Users => context.Set<LyraUser>();
 
@@ -74,9 +75,10 @@ internal sealed class IdentityDb(DbContext context)
         SerializedAsync(token => LockUserAsync(userId, token), work, cancellationToken);
 
     /// <summary>
-    /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row and of the row of every active
-    /// administrator, one statement per row in identifier order. The work is given the administrators locked: those it still reads as active
-    /// stay so until it commits, whatever the other requests do, so a change that keeps one of them never leaves the application without any.
+    /// Runs the work like <see cref="SerializedForOrganizationAsync"/>, under the lock of the user row and of the row of every
+    /// administrator who can sign in, one statement per row in identifier order. The work is given the administrators locked: those it still
+    /// reads as able to sign in stay so until it commits, whatever the other requests do, so a change that keeps one of them
+    /// never leaves the application without any.
     /// </summary>
     public Task<T> SerializedForAdministratorsAsync<T>(
         Guid userId, Func<IReadOnlyList<Guid>, CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
@@ -84,7 +86,7 @@ internal sealed class IdentityDb(DbContext context)
             IsolationLevel.ReadCommitted,
             async token =>
             {
-                var administrators = await ActiveAdministrators.Select(user => user.Id).ToListAsync(token).ConfigureAwait(false);
+                var administrators = await AdministratorsWhoCanSignIn.Select(user => user.Id).ToListAsync(token).ConfigureAwait(false);
                 foreach (var id in administrators.Append(userId).Distinct().Order())
                 {
                     await LockUserAsync(id, token).ConfigureAwait(false);
@@ -94,8 +96,18 @@ internal sealed class IdentityDb(DbContext context)
             },
             cancellationToken);
 
-    /// <summary>The enabled accounts with the administrator flag.</summary>
-    public IQueryable<LyraUser> ActiveAdministrators => Users.Where(user => user.IsAdministrator && !user.IsDisabled);
+    /// <summary>
+    /// The administrators the sign-in accepts under the configured options: enabled, with a password, and with a confirmed address when
+    /// confirmation is required. A lockout ends by itself, so it does not count.
+    /// </summary>
+    public IQueryable<LyraUser> AdministratorsWhoCanSignIn
+    {
+        get
+        {
+            var unconfirmedToo = !features.EmailConfirmationRequired;
+            return Users.Where(user => user.IsAdministrator && !user.IsDisabled && user.PasswordHash != null && (unconfirmedToo || user.EmailConfirmed));
+        }
+    }
 
     /// <summary>Runs the work in one read committed transaction, without a lock of its own: it is written whole or not at all.</summary>
     public Task<T> InOneTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>

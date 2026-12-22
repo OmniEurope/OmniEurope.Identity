@@ -21,28 +21,40 @@ internal sealed class BootstrapAdministrators(IdentityDb db, IOptions<LyraIdenti
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (user.BootstrapAppliedAt is null && user.EmailConfirmed && NormalizedEmails().Contains(user.NormalizedEmail, StringComparer.Ordinal))
         {
-            await PromoteAsync(db.Users.Where(candidate => candidate.Id == user.Id), cancellationToken).ConfigureAwait(false);
+            await PromoteAsync(user.Id, cancellationToken).ConfigureAwait(false);
             await db.ReloadAsync(user, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Promotes every account whose confirmed address is listed and the list never applied to.</summary>
+    /// <summary>
+    /// Promotes every account whose confirmed address is listed and the list never applied to: one statement per account, in identifier order,
+    /// each committed on its own. The startup never holds one account while it waits for another, so it cannot deadlock with a change that
+    /// locks several; interrupted, the next startup promotes the rest.
+    /// </summary>
     public async Task ApplyToAllAsync(CancellationToken cancellationToken)
     {
         var emails = NormalizedEmails();
         if (emails.Count > 0)
         {
-            await PromoteAsync(db.Users.Where(user => emails.Contains(user.NormalizedEmail)), cancellationToken).ConfigureAwait(false);
+            var ids = await NeverApplied(db.Users.Where(user => emails.Contains(user.NormalizedEmail))).Select(user => user.Id)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var id in ids.Order())
+            {
+                await PromoteAsync(id, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
     private List<string> NormalizedEmails() =>
         [.. options.Value.BootstrapAdministrators.Where(InputRules.IsValidEmail).Select(InputRules.NormalizeEmail).Distinct(StringComparer.Ordinal)];
 
-    private Task<int> PromoteAsync(IQueryable<LyraUser> users, CancellationToken cancellationToken)
+    private static IQueryable<LyraUser> NeverApplied(IQueryable<LyraUser> users) =>
+        users.Where(user => user.EmailConfirmed && user.BootstrapAppliedAt == null);
+
+    private Task<int> PromoteAsync(Guid userId, CancellationToken cancellationToken)
     {
         DateTime? now = time.GetUtcNow().UtcDateTime;
-        return users.Where(user => user.EmailConfirmed && user.BootstrapAppliedAt == null)
+        return NeverApplied(db.Users.Where(user => user.Id == userId))
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(user => user.IsAdministrator, true).SetProperty(user => user.BootstrapAppliedAt, now), cancellationToken);
     }

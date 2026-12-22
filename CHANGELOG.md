@@ -36,8 +36,9 @@ project uses Semantic Versioning.
   replaced the member's roles before. Roles change through the new `PUT` route below.
 - Creating a role with a taken name, or renaming one to it, answers 409 `role_name_taken`
   (`IdentityErrorCodes.RoleNameTaken`) instead of 400 `validation_failed`.
-- Disabling the last active administrator, or taking its flag away, is refused with 409 `last_administrator`
-  (`IdentityErrorCodes.LastAdministrator`).
+- Disabling an enabled administrator, or taking its flag away, while no other administrator can sign in is refused with
+  409 `last_administrator` (`IdentityErrorCodes.LastAdministrator`). One who can sign in is enabled, has a password and,
+  when e-mail confirmation is required, a confirmed address.
 
 ### Added
 
@@ -67,7 +68,14 @@ project uses Semantic Versioning.
 - Turning the authenticator on or off with a password that changes meanwhile is refused: someone who had the old password
   and an open session could otherwise lock the owner out just after the change. An administrator who resets an
   authenticator also closes the session of a second step running at that moment.
-- Two administrators who remove or disable each other at the same moment no longer leave the application without any.
+- Setting the authenticator up, which needs no password, no longer replaces the secret of an authenticator that another
+  session turns on at the same moment: the owner's codes stopped working, and someone with an open session held the secret
+  that worked instead. Of two requests that turn the authenticator on at the same moment, the second is refused instead of
+  replacing the recovery codes answered to the first.
+- Confirming an address is one transaction: an interrupted request no longer spends the link without confirming the
+  address, and a password that changes while the confirmation is checked against the old one refuses it.
+- Two administrators who remove or disable each other at the same moment no longer leave the application without any
+  administrator who can sign in.
 - An ordinary user can no longer learn whether an address has an account, and its display name, by adding it to an
   organization and reading the member listing: neither creating an organization nor adding by address is open to it.
 - With `Impersonation.AllowOrganizationManagers` on, an organization manager who may not create organizations can no
@@ -89,6 +97,8 @@ project uses Semantic Versioning.
 
 ### Fixed
 
+- A startup that promotes several bootstrap addresses writes one account at a time, in identifier order: it can no longer
+  deadlock with an administration change that locks several accounts.
 - Two roles created with, or renamed to, one name at the same moment: the later request answers 409 `role_name_taken`
   instead of failing with a 500.
 - The same role assignment or resource grant sent twice at the same moment is written once, application-wide ones included,

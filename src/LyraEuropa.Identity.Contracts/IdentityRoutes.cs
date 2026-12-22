@@ -78,8 +78,8 @@ public static class IdentityRoutes
     public const string Permissions = "admin/permissions";
 
     /// <summary>
-    /// POST, administrators, no body: disables the account and closes its sessions; refused for the last active administrator
-    /// (<see cref="IdentityErrorCodes.LastAdministrator"/>).
+    /// POST, administrators, no body: disables the account and closes its sessions; refused when no other administrator
+    /// can sign in (<see cref="IdentityErrorCodes.LastAdministrator"/>).
     /// </summary>
     public const string UserDisable = "admin/users/{userId}/disable";
 
@@ -90,8 +90,8 @@ public static class IdentityRoutes
     public const string UserPasswordReset = "admin/users/{userId}/password-reset";
 
     /// <summary>
-    /// POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own, nor the one of the last
-    /// active administrator: <see cref="IdentityErrorCodes.LastAdministrator"/>).
+    /// POST, administrators, no body: makes the user an administrator; DELETE removes the flag (never one's own, nor when no other
+    /// administrator can sign in: <see cref="IdentityErrorCodes.LastAdministrator"/>).
     /// </summary>
     public const string UserAdministrator = "admin/users/{userId}/administrator";
 

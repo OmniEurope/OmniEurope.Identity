@@ -33,7 +33,7 @@ public static class IdentityMessages
         ["http_429"] = TooManyRequests,
         [IdentityErrorCodes.AlreadyMember] = "This person is already a member of the organization. Use \"Change roles\" to change their roles.",
         [IdentityErrorCodes.LastOwner] = "An organization keeps at least one owner.",
-        [IdentityErrorCodes.LastAdministrator] = "The application keeps at least one active administrator.",
+        [IdentityErrorCodes.LastAdministrator] = "The application keeps at least one administrator who can sign in: enabled and, when confirmation is required, with a confirmed address.",
         [IdentityErrorCodes.RoleNameTaken] = "A role already uses this name.",
         [IdentityErrorCodes.ImpersonationRestricted] = "This action is not available while you view the application as another user.",
         [IdentityCallResult.Unreachable] = "The server cannot be reached. Check the connection and try again.",

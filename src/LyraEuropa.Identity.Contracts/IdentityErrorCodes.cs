@@ -54,7 +54,7 @@ public static class IdentityErrorCodes
     /// <summary>The change would leave the organization without any owner.</summary>
     public const string LastOwner = "last_owner";
 
-    /// <summary>The change would leave the application without any active administrator (an enabled account with the administrator flag).</summary>
+    /// <summary>The change would leave no administrator who can sign in: enabled, with a password and, when confirmation is required, a confirmed address.</summary>
     public const string LastAdministrator = "last_administrator";
 
     /// <summary>Another role already uses this name.</summary>

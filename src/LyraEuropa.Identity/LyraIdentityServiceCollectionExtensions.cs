@@ -32,7 +32,7 @@ public static class LyraIdentityServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IIdentityPasswordHasher, IdentityPasswordHasher>();
         services.AddDataProtection();
-        services.AddScoped(provider => new IdentityDb(provider.GetRequiredService<TContext>()));
+        services.AddScoped(provider => new IdentityDb(provider.GetRequiredService<TContext>(), provider.GetRequiredService<IdentityFeatureState>()));
         AddInternals(services);
         AddAuthentication(services);
         return services;

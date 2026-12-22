@@ -115,7 +115,8 @@ internal sealed class EmailFlowService(
     /// Confirms the address with the link and the password of the account, checked under the lockout. The link alone is not enough:
     /// someone who registered another person's address with their own password would otherwise have the account confirmed (and
     /// promoted when the address is a bootstrap administrator) by the owner of the mailbox clicking it, and keep it with their
-    /// password. A wrong password counts as a failed attempt and leaves the link usable.
+    /// password. A wrong password counts as a failed attempt and leaves the link usable. Using the link, confirming the address and
+    /// promoting a bootstrap address are one change: when it is interrupted nothing is written and the link stays usable.
     /// </summary>
     public async Task<IdentityError?> ConfirmEmailAsync(ConfirmEmailRequest? request, CancellationToken cancellationToken)
     {
@@ -132,7 +133,27 @@ internal sealed class EmailFlowService(
             return wrongPassword;
         }
 
-        if (!await tokens.TryConsumeAsync(token!.Id, cancellationToken).ConfigureAwait(false))
+        var acceptedHash = user.PasswordHash;
+        return await db.SerializedForUserAsync(
+            user.Id, inner => ConfirmSerializedAsync(token!.Id, user, acceptedHash, request.Password, inner), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Under the lock, with the account read again: a password changed since it was checked no longer confirms the address, and an account
+    // deleted meanwhile took its links with it.
+    private async Task<IdentityError?> ConfirmSerializedAsync(
+        Guid tokenId, LyraUser user, string? acceptedHash, string password, CancellationToken cancellationToken)
+    {
+        if (!await db.ReloadAsync(user, cancellationToken).ConfigureAwait(false))
+        {
+            return IdentityErrors.InvalidToken;
+        }
+
+        if (!PasswordChecks.IsStillAccepted(hasher, user, acceptedHash, password))
+        {
+            return IdentityErrors.WrongCurrentPassword;
+        }
+
+        if (!await tokens.TryConsumeAsync(tokenId, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidToken;
         }

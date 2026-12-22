@@ -54,6 +54,8 @@ creators. See [CHANGELOG.md](CHANGELOG.md).
   second steps are written together, or not at all when the request is interrupted. A sign-in, a second step, a rehash,
   another password change, or turning the authenticator on or off, checked against the old password at the same moment
   is refused, or its session is closed by the change.
+- **A confirmation is one change** too: using the link, confirming the address and promoting a bootstrap address are
+  written together, or not at all when the request is interrupted, and the link then stays usable.
 - **Links sent by e-mail** (password reset, address confirmation) carry single-use random tokens stored hashed, with
   an expiry. Asking for a link never reveals whether an account exists, and neither does registering while e-mail
   confirmation is required (see Registration).
@@ -271,7 +273,10 @@ reset link), the request is refused like any wrong password (400 `invalid_creden
 ### Two-factor
 
 - Turning the authenticator on needs the current password (a wrong one counts toward the lockout) and a first code;
-  turning it off needs the password.
+  turning it off needs the password. Setting it up (a new secret, not in use yet) needs no password and is refused while
+  the authenticator is on, also when another session turns it on at the same moment: a session alone never replaces the
+  secret in use. Of two requests that turn it on at the same moment, the second is refused, and the recovery codes
+  answered to the first stay valid.
 - Ten recovery codes of 16 characters (80 bits, four groups of four) are shown once. Each is stored as HMAC-SHA256
   over the user identifier and the code, keyed with 32 random bytes drawn for that user and kept encrypted with Data
   Protection: a database copy alone does not allow guesses to be tested offline, and the same code never hashes the
@@ -292,10 +297,13 @@ assignments and resource grants. A role name is unique: creating a role with a t
 recovery codes and closes the user's sessions. An administrator never disables, removes the flag of, or resets the
 authenticator of their own account through these routes.
 
-The application keeps at least one active administrator, that is an enabled account with the administrator flag: removing
-the flag of the last one, or disabling it, is 409 `last_administrator` and changes nothing. Since nobody acts on their own
-account, this happens when two administrators act on each other at the same moment: the first change passes, the second
-is refused. The rule covers these routes only, not an account the application changes or deletes in the database itself.
+The application keeps at least one administrator who can sign in: an enabled account with the administrator flag, a
+password and, when e-mail confirmation is required, a confirmed address. Removing the flag of an enabled administrator, or
+disabling it, while no other one can sign in is 409 `last_administrator` and changes nothing. Since nobody acts on their
+own account, this happens when two administrators act on each other at the same moment (the first change passes, the second
+is refused), or when the administrator who asks could not sign in again (confirmation was turned on while its session was
+open): it confirms its address first. A lockout ends by itself, so a locked administrator counts. The rule covers these
+routes only, not an account the application changes or deletes in the database itself.
 
 ### Deleting a user
 
@@ -304,8 +312,8 @@ everything else. An application that must delete an account does it itself, in t
 
 1. Remove the user from each of their organizations (`DELETE organizations/{organizationId}/members/{userId}`). The last
    owner is 409 `last_owner`: give the organization another owner first.
-2. Take the administrator flag away (`DELETE admin/users/{userId}/administrator`; 409 `last_administrator` for the last
-   active one).
+2. Take the administrator flag away (`DELETE admin/users/{userId}/administrator`; 409 `last_administrator` when no
+   other one can sign in).
 3. Disable the account (`POST admin/users/{userId}/disable`): its sessions close, and the impersonations it runs end in the
    audit trail.
 4. Delete or anonymize the application's own data about the user, then the row, only if the first three steps still hold:

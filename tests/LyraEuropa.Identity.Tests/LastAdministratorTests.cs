@@ -1,7 +1,7 @@
 namespace LyraEuropa.Identity.Tests;
 
 /// <summary>
-/// The application never loses its last active administrator (an enabled account with the administrator flag), whichever of the two
+/// The application never loses its last administrator who can sign in, whichever of the two
 /// changes takes one away and even when two administrators act on each other at the same moment.
 /// </summary>
 public sealed class LastAdministratorTests
@@ -68,6 +68,89 @@ public sealed class LastAdministratorTests
         Assert.Equal([bob.UserId], await ActiveAdministratorsAsync(host));
     }
 
+    // Eve has the flag, is enabled and still has a session, but the sign-in refuses her: she does not stand for the one that stays.
+    [Theory]
+    [InlineData("flag", "unconfirmed")]
+    [InlineData("disable", "unconfirmed")]
+    [InlineData("flag", "without a password")]
+    public async Task Two_administrators_who_remove_each_other_never_leave_only_one_who_cannot_sign_in(string how, string eveIs)
+    {
+        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, WithEmailSender = true });
+        var ann = await SignInConfirmedAdministratorAsync(host, "ann@example.test");
+        var bob = await SignInConfirmedAdministratorAsync(host, "bob@example.test");
+        var eve = await SignInConfirmedAdministratorAsync(host, "eve@example.test");
+        await ChangeUserAsync(host, eve.UserId, user =>
+        {
+            user.EmailConfirmed = eveIs != "unconfirmed";
+            user.PasswordHash = eveIs == "without a password" ? null : user.PasswordHash;
+        });
+        Assert.NotEqual(HttpStatusCode.OK, (await host.LoginAsync(eve.Email)).StatusCode);
+
+        var first = await RemoveAsync(host, how, eve, ann.UserId);
+        var second = await RemoveAsync(host, how, eve, bob.UserId);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var title = await AssertProblemAsync(second, HttpStatusCode.Conflict, IdentityErrorCodes.LastAdministrator);
+        Assert.Equal(
+            "The application must keep at least one administrator who can sign in: enabled, with a password and, when confirmation is required, a confirmed address.", title);
+        Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(bob.Email)).StatusCode);
+    }
+
+    // The same two administrators at the same moment: the first change passes, the second finds only Eve and is refused.
+    [Fact]
+    public async Task At_the_same_moment_an_unconfirmed_administrator_does_not_count_either()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, WithEmailSender = true, Services = hook.Register });
+        var ann = await SignInConfirmedAdministratorAsync(host, "ann@example.test");
+        var bob = await SignInConfirmedAdministratorAsync(host, "bob@example.test");
+        var eve = await SignInConfirmedAdministratorAsync(host, "eve@example.test");
+        await ChangeUserAsync(host, eve.UserId, user => user.EmailConfirmed = false);
+        HttpResponseMessage? other = null;
+        hook.ArmBeforeFirstWrite(async () => other = await RemoveAsync(host, "flag", bob, ann.UserId));
+
+        var answer = await RemoveAsync(host, "flag", ann, bob.UserId);
+
+        Assert.Equal((1, HttpStatusCode.OK), (hook.Fired, other?.StatusCode));
+        await AssertProblemAsync(answer, HttpStatusCode.Conflict, IdentityErrorCodes.LastAdministrator);
+        Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(bob.Email)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_administrator_counts_when_confirmation_is_not_required()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            WithEmailSender = true,
+            Identity = options => options.Email.ConfirmationMode = EmailConfirmationMode.Optional,
+        });
+        var ann = await host.SignInAdministratorAsync("ann@example.test");
+        var bob = await host.SignInAdministratorAsync("bob@example.test");
+
+        var answer = await RemoveAsync(host, "flag", ann, bob.UserId);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal([ann.UserId], await ActiveAdministratorsAsync(host));
+    }
+
+    // One who cannot sign in may go while another can. When none can (confirmation was turned on over open sessions), the enabled ones stay:
+    // each can still confirm its address.
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task An_unconfirmed_administrator_is_removed_only_while_another_can_sign_in(bool actorConfirmed, HttpStatusCode expected)
+    {
+        await using var host = await StartAsync(new HostSettings { WithEmailSender = true });
+        var ann = await SignInConfirmedAdministratorAsync(host, "ann@example.test");
+        var eve = await SignInConfirmedAdministratorAsync(host, "eve@example.test");
+        await ChangeUserAsync(host, eve.UserId, user => user.EmailConfirmed = false);
+        await ChangeUserAsync(host, ann.UserId, user => user.EmailConfirmed = actorConfirmed);
+
+        var answer = await RemoveAsync(host, "flag", ann, eve.UserId);
+
+        Assert.Equal(expected, answer.StatusCode);
+    }
+
     // On a server database the row locks make the two changes wait for each other: every active administrator and the target, in one order.
     [Fact]
     public async Task Removing_an_administrator_locks_every_active_one_before_it_decides()
@@ -87,6 +170,20 @@ public sealed class LastAdministratorTests
         var write = Assert.Single(Enumerable.Range(0, statements.Count), index => CommandHook.IsUpdate(statements[index].Text, "users", "IsAdministrator"));
         Assert.True(write > locks[^1] + 1);
     }
+
+    private static async Task<TestSession> SignInConfirmedAdministratorAsync(IdentityTestHost host, string email)
+    {
+        var profile = await host.RegisterAsync(email);
+        await ChangeUserAsync(host, profile.Id, user => (user.IsAdministrator, user.EmailConfirmed) = (true, true));
+        return await host.SignInAsync(email, register: false);
+    }
+
+    private static Task<int> ChangeUserAsync(IdentityTestHost host, Guid userId, Action<LyraUser> change) =>
+        host.WithDbAsync(async db =>
+        {
+            change(await db.Set<LyraUser>().SingleAsync(user => user.Id == userId, TestContext.Current.CancellationToken));
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
 
     private static Task<HttpResponseMessage> RemoveAsync(IdentityTestHost host, string how, TestSession actor, Guid userId) =>
         how == "flag"

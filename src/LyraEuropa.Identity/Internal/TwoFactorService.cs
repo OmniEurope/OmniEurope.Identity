@@ -10,7 +10,8 @@ namespace LyraEuropa.Identity.Internal;
 
 /// <summary>
 /// Authenticator setup, codes and recovery codes. The secret and the recovery code key are stored encrypted with Data Protection; a value
-/// the key ring can no longer decrypt is logged (never its content) and its codes are refused instead of failing the request.
+/// the key ring can no longer decrypt is logged (never its content) and its codes are refused instead of failing the request. The secret is
+/// only written under the lock of the account, read again there: a setup never replaces the secret of an authenticator turned on meanwhile.
 /// </summary>
 internal sealed class TwoFactorService(
     IdentityDb db,
@@ -22,6 +23,7 @@ internal sealed class TwoFactorService(
     ILogger<TwoFactorService> logger)
 {
     private const int SecretBytes = 20;
+    private const string SetUpFirst = "Set the authenticator up first.";
     private readonly IDataProtector secretProtector = protection.CreateProtector("OmniEurope.Identity.TwoFactorSecret.v1");
     private readonly IDataProtector recoveryKeyProtector = protection.CreateProtector("OmniEurope.Identity.RecoveryCodeKey.v1");
 
@@ -40,11 +42,23 @@ internal sealed class TwoFactorService(
             return IdentityErrors.FeatureDisabled;
         }
 
-        var user = await db.Users.FirstAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        var user = await db.Users.FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken).ConfigureAwait(false);
+        if (user is null)
+        {
+            return IdentityErrors.SessionExpired;
+        }
+
         return refused(user) ? IdentityErrors.Validation(refusal) : user;
     }
 
-    public async Task<Outcome<TwoFactorSetupResponse>> SetupAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores a new secret, not in use until <see cref="EnableAsync"/> accepts a code of it. No password is asked, so the state of the
+    /// authenticator is read and the secret written under the lock of the account: once the authenticator is on, no session replaces its secret.
+    /// </summary>
+    public Task<Outcome<TwoFactorSetupResponse>> SetupAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.SerializedForUserAsync(userId, token => SetupSerializedAsync(userId, token), cancellationToken);
+
+    private async Task<Outcome<TwoFactorSetupResponse>> SetupSerializedAsync(Guid userId, CancellationToken cancellationToken)
     {
         var loaded = await LoadWhenEnabledAsync(
             userId,
@@ -71,7 +85,7 @@ internal sealed class TwoFactorService(
         var loaded = await LoadWhenEnabledAsync(
             userId,
             current => current.TwoFactorEnabled || current.TwoFactorSecret is null,
-            "Set the authenticator up first.",
+            SetUpFirst,
             cancellationToken).ConfigureAwait(false);
         if (loaded.Error is not null)
         {
@@ -90,9 +104,15 @@ internal sealed class TwoFactorService(
             db, hasher, user, request!.CurrentPassword, token => EnableSerializedAsync(user, request.Code, token), cancellationToken).ConfigureAwait(false);
     }
 
-    // The code is checked against the secret read under the lock.
+    // The code is checked against the secret read under the lock. Another request may have turned the authenticator on meanwhile: its
+    // recovery codes, already shown, stay the valid ones.
     private async Task<Outcome<RecoveryCodesResponse>> EnableSerializedAsync(LyraUser user, string? code, CancellationToken cancellationToken)
     {
+        if (user.TwoFactorEnabled)
+        {
+            return IdentityErrors.Validation(SetUpFirst);
+        }
+
         if (!await VerifyTotpAsync(user, code, cancellationToken).ConfigureAwait(false))
         {
             return IdentityErrors.InvalidTwoFactorCode;

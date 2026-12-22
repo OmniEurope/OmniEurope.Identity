@@ -289,6 +289,39 @@ public sealed class AdminTests
         Assert.NotNull(stored.BootstrapAppliedAt);
     }
 
+    // One statement per account, in identifier order: a startup never holds the row of one account while it waits for another.
+    [Fact]
+    public async Task Startup_promotes_the_bootstrap_accounts_one_by_one_in_identifier_order()
+    {
+        var log = new CommandCounter();
+        string[] emails = ["one@example.test", "two@example.test", "three@example.test", "four@example.test", "five@example.test"];
+        await using var host = await StartAsync(new HostSettings
+        {
+            Services = log.Register,
+            Identity = o =>
+            {
+                emails.ToList().ForEach(o.BootstrapAdministrators.Add);
+                o.BootstrapAdministrators.Add("unproved@example.test");
+                o.RegistrationOpen = false;
+            },
+            Seed = async db =>
+            {
+                foreach (var email in emails)
+                {
+                    await SeedUserAsync(db, email, emailConfirmed: true);
+                }
+
+                await SeedUserAsync(db, "unproved@example.test", emailConfirmed: false);
+            },
+        });
+
+        var promoted = await host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.IsAdministrator && user.BootstrapAppliedAt != null)
+            .Select(user => user.Id).ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(emails.Length, promoted.Count);
+        var updates = log.Statements.Where(statement => CommandHook.IsUpdate(statement.Text, "users", "BootstrapAppliedAt", "IsAdministrator"));
+        Assert.Equal(promoted.Order(), updates.Select(update => Assert.Single(update.Identifiers)));
+    }
+
     private static async Task SeedUserAsync(TestDbContext db, string email, bool emailConfirmed, DateTime? bootstrapAppliedAt = null)
     {
         db.Add(new LyraUser
