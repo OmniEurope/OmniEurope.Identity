@@ -30,8 +30,9 @@ The packages target `net10.0` and `net11.0`.
 
 ## Status
 
-Version 2.0.0 reserves creating organizations and adding members by address to administrators and organization
-creators, and renames the `oe-identity-*` classes of the pages to `lyra-identity-*`. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.1.0 reserves creating organizations and adding members by address to administrators and organization
+creators, and renames the `oe-identity-*` classes of the pages to `lyra-identity-*`. It is a minor version that contains
+changes that need action: read "Upgrading from 1.0.0" in [CHANGELOG.md](CHANGELOG.md) before upgrading.
 
 ## Security model
 
@@ -164,7 +165,7 @@ confirmation link to the new one. The open sessions stay open.
 
 The mapping uses no provider-specific feature and the package ships no migration: the application adds a migration
 for the identity tables (prefixed `identity_` by default) or calls `EnsureCreated`. The schema must exist before the
-host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 2.0.0
+host starts, because startup creates the organization owner role and applies the bootstrap administrators. Version 1.1.0
 needs no migration over 1.0.0; the other upgrade steps are in [CHANGELOG.md](CHANGELOG.md).
 
 Changes that depend on each other run in read committed transactions that first lock a row (an organization, a role, a
@@ -174,7 +175,7 @@ with its own level). What they give depends on the provider:
 
 | Provider | Changes that lock a row first | Impersonation policy | Run by this project |
 | --- | --- | --- | --- |
-| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 2.0.0; not in the CI |
+| PostgreSQL | One after the other | Reads one state of the database (snapshot) | The race tests, and the addresses under a collation that ignores accents and case, by hand on PostgreSQL 18 for 1.1.0; not in the CI |
 | SQLite | One after the other (one writing transaction at a time) | Reads one state of the database | The test suite |
 | SQL Server | One after the other, by its documented row locks. Without `READ_COMMITTED_SNAPSHOT`, a read waits for a row being written, so two changes can deadlock: the server fails one of them (error 1205), a 500 unless an execution strategy retries it | **May mix two states**: repeatable read only locks the rows already read, so a role or a permission added during the check can be missed (see Known limitations) | No |
 | MySQL, MariaDB (InnoDB) | One after the other, by their documented row locks | Reads one state, by their documented snapshot | No |
@@ -289,7 +290,7 @@ The account is added without being asked, and the member listing then shows its 
 whoever adds by address can therefore learn whether an address has an account, and that account's display name, by
 adding it and reading the listing. This is why creating an organization and adding by address are both kept to
 administrators and organization creators: the other managers, including the owners of organizations created before
-2.0.0, only change the roles of the members they already see. See
+1.1.0, only change the roles of the members they already see. See
 [docs/security/organization-members.md](docs/security/organization-members.md).
 
 The member changes of one organization, and the roles and resource grants an administrator gives there, run one after the

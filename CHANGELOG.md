@@ -1,9 +1,12 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows Keep a Changelog and the
-project uses Semantic Versioning.
+All notable changes to this project are documented here. The format follows Keep a Changelog. Version numbers stay in
+the 1.x series, so a minor version can contain changes that need action: its "Upgrading from" and "Breaking" sections
+name them.
 
-## [2.0.0]
+## [1.1.0]
+
+This minor version contains changes that need action: read "Upgrading from 1.0.0" and "Breaking" below before upgrading.
 
 ### Upgrading from 1.0.0
 
