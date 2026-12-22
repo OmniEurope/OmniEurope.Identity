@@ -53,7 +53,8 @@ migration. From the first, it does, and names change. The complete steps are in 
 4. **Add a migration and apply it before the new version answers requests.** It creates the table `identity_impersonations` and its
    three indexes. Every sign-in and every authenticated request reads that table, even with impersonation off: without it they
    answer 500.
-5. A client of your own expects 204, not 401, from `POST session/refresh` without a session cookie.
+5. A client of your own expects 204 with no body from `POST session/refresh` without a session cookie (401 before), and from
+   `POST organizations/{organizationId}/members` (the member before).
 
 The session cookie, the claims, the default token issuer and audience, the Data Protection purposes, the password hashes and the
 existing tables with their `identity_` prefix do not change: with the same signing key, key ring and application name, open sessions

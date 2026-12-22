@@ -34,9 +34,10 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
    The `Microsoft.EntityFrameworkCore`, `Microsoft.AspNetCore.*` and `Microsoft.Extensions.Http` packages the project references
    itself must be at least 10.0.16 on .NET 10 and 11.0.1 on .NET 11: with an older one of those the new packages use, the restore
    stops on NU1605.
-2. **Rename in the code.** The namespaces `OmniEurope.Identity`, `.Contracts`, `.Data`, `.Blazor` and `.Blazor.Components` become
-   `LyraEuropa.Identity` and the same endings. Every type or method with `Omni` in its name has `Lyra` instead; the others
-   (`IdentitySession`, `IIdentityEmailSender`, `IdentityRoutes`...) keep their name. Two methods also change namespace:
+2. **Rename in the code.** The namespaces `OmniEurope.Identity`, `.Contracts`, `.Data`, `.Blazor`, `.Blazor.Components` and
+   `.Blazor.Pages` become `LyraEuropa.Identity` and the same endings. Every type or method with `Omni` in its name has `Lyra`
+   instead; the others (`IdentitySession`, `IIdentityEmailSender`, `IdentityRoutes`...) keep their name. Two methods also change
+   namespace:
 
    | 1.0.0 | 1.1.0 | Namespace in 1.1.0 |
    | --- | --- | --- |
@@ -52,7 +53,9 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
 
    Do not replace `OmniEurope.Identity` where it is a value your configuration gives to `Jwt.Issuer` or `Jwt.Audience`: the
    tokens in use and the services that check them expect it.
-3. **Rename the names written as text.** The compiler does not see them, and a request that needs the old name fails with a 500:
+3. **Rename the names written as text.** The compiler does not see them. On the server, a request that needs the old scheme or
+   policy fails with a 500; in the browser, the old policy name throws when a page asks for it, and an HTTP client asked for by its
+   old name is a plain one, without the access token or the browser credentials:
 
    | Name | 1.0.0 | 1.1.0 |
    | --- | --- | --- |

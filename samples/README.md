@@ -25,7 +25,8 @@ Delete that folder to start from an empty database.
 
 The keys are encrypted for the operating system account that runs the demo: with DPAPI on Windows, elsewhere with a certificate
 (`CN=LyraEuropa.Identity.Demo data protection`) that the first start puts in the personal certificate store of that account. The
-folder copied to another account or machine therefore no longer opens the authenticators.
+folder copied to another account or machine therefore no longer opens the authenticators. A key that an earlier run wrote in
+clear stays in use until it expires: delete `App_Data` to start with an encrypted one.
 
 ## Try it
 
