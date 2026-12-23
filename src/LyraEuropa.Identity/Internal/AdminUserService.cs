@@ -60,7 +60,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return IdentityErrors.Validation("You cannot remove your own administrator flag.");
         }
 
-        // BootstrapAppliedAt is kept as it is: a bootstrap address whose flag is removed here is not promoted again.
+        // An account still listed in BootstrapAdministrators gets the flag back at its next sign-in or at the next startup.
         return await db.SerializedForAdministratorsAsync(
             userId,
             (administrators, token) => ChangeAsync(userId, administrators, !administrator, user => user.IsAdministrator = administrator, token),

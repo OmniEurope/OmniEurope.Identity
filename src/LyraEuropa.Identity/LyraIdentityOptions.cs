@@ -46,11 +46,11 @@ public sealed class LyraIdentityOptions
     public bool RegistrationOpen { get; set; } = true;
 
     /// <summary>
-    /// E-mail addresses whose accounts become administrators: at startup for an account that exists, otherwise when its owner registers.
+    /// E-mail addresses whose accounts are administrators: at startup for an account that exists, otherwise when its owner registers.
     /// The list never creates an account, and an address removed from it takes nothing away. When e-mail confirmation is required, the
     /// address must be confirmed first (checked at confirmation, password reset, sign-in and startup). When it is not, there is no other
-    /// condition: whoever registers a listed address first is administrator. Each account is promoted at most once
-    /// (<see cref="LyraUser.BootstrapAppliedAt"/>), so removing the administrator flag afterwards is final. Blank entries are ignored; the
+    /// condition: whoever registers a listed address first is administrator. A listed account that lost the flag
+    /// gets it back at its next sign-in or at the next startup: to remove an administrator for good, take the address off the list first. Blank entries are ignored; the
     /// startup logs a warning, without the address, for an entry that is not a valid address. The address of the account must be the listed one, case ignored: letters
     /// that only share an upper case (the Greek final sigma and sigma) are different. In capitals, a letter stands for its ordinary small form.
     /// </summary>

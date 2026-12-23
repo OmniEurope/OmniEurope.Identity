@@ -84,6 +84,47 @@ public sealed class EmailFlowTests
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
     }
 
+    // Turning the authenticator off is part of the reset: interrupted after it, the account keeps the secret, the codes and the password.
+    [Fact]
+    public async Task An_interrupted_reset_of_an_account_with_an_authenticator_loses_nothing_and_leaves_the_link_usable()
+    {
+        var hook = new CommandHook();
+        await using var host = await StartAsync(new HostSettings
+        {
+            ConnectionPerContext = true,
+            WithEmailSender = true,
+            Services = hook.Register,
+            Identity = o => o.Email.ConfirmationMode = EmailConfirmationMode.Optional,
+        });
+        var (_, _, codes) = await EnableAsync(host, "victim@example.test");
+        await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest("victim@example.test"));
+        var before = await StoredAsync();
+        hook.Arm(CommandHook.Updates("sessions", "RevokedAt"), () => throw new InvalidOperationException("interrupted"));
+
+        var link = host.Email!.Last("reset", "victim@example.test").Token;
+        var interrupted = await host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(link, NewPassword));
+
+        Assert.Equal((1, true, HttpStatusCode.InternalServerError), (hook.Fired, hook.FiredInTransaction, interrupted.StatusCode));
+        Assert.True(before.TwoFactorEnabled);
+        Assert.NotNull(before.TwoFactorSecret);
+        Assert.NotNull(before.RecoveryCodeKey);
+        Assert.Equal(before, await StoredAsync());
+        Assert.Equal(codes.Count, await RecoveryCodeCountAsync(host));
+
+        var again = await host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(link, NewPassword));
+
+        Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+        Assert.False((await StoredAsync()).TwoFactorEnabled);
+        Assert.Equal(0, await RecoveryCodeCountAsync(host));
+
+        Task<(bool EmailConfirmed, bool TwoFactorEnabled, string? TwoFactorSecret, string? RecoveryCodeKey, string? PasswordHash)> StoredAsync() =>
+            host.WithDbAsync(async db =>
+            {
+                var user = await db.Set<Data.LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+                return (user.EmailConfirmed, user.TwoFactorEnabled, user.TwoFactorSecret, user.RecoveryCodeKey, user.PasswordHash);
+            });
+    }
+
     private static async Task ResetAsync(IdentityTestHost host, string email)
     {
         await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest(email));

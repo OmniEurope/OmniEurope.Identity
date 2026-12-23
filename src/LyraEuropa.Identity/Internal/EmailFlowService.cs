@@ -78,7 +78,9 @@ internal sealed class EmailFlowService(
     }
 
     // The sender is created here too, since its constructor can fail like its methods. Only the types of the exception are logged: its message
-    // can quote the address or the link. A request that was cancelled stays cancelled; a timeout of the mail service is a failure.
+    // can quote the address or the link. For the same reason nothing the sender throws leaves this method, since the server logs what a request
+    // throws: a cancelled request stays cancelled through an exception of its own. A timeout of the mail service, and any other exception
+    // once the visitor is gone, are failures.
     private async Task<bool> TrySendAsync(Guid userId, string kind, Func<IIdentityEmailSender, Task> send, CancellationToken cancellationToken)
     {
         try
@@ -86,8 +88,13 @@ internal sealed class EmailFlowService(
             await send(services.GetRequiredService<IIdentityEmailSender>()).ConfigureAwait(false);
             return true;
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
+            if (exception is OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             logger.LogError(
                 "The {Kind} e-mail of user {UserId} could not be sent: the e-mail sender failed with {Failure} (cause: {Cause}).",
                 kind, userId, exception.GetType().FullName, exception.GetBaseException().GetType().FullName);

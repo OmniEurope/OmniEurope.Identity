@@ -138,9 +138,10 @@ public sealed class OwnerRoleStartupTests
         await app.DisposeAsync();
     }
 
-    // The other instance promotes the bootstrap address, and an administrator takes the flag back, between the two steps of this startup.
+    // The other instance promotes the bootstrap address, and an administrator takes the flag back, between the two steps of this startup: the
+    // address is still listed, so this startup gives the flag back and keeps the date of the first promotion.
     [Fact]
-    public async Task An_administrator_flag_removed_while_another_instance_starts_stays_removed()
+    public async Task A_flag_removed_from_a_listed_account_while_another_instance_starts_is_given_back()
     {
         var hook = new CommandHook();
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -163,7 +164,7 @@ public sealed class OwnerRoleStartupTests
 
         Assert.Equal(1, hook.Fired);
         var boss = await WithDbAsync(app, db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
-        Assert.Equal((false, (DateTime?)Earlier), (boss.IsAdministrator, boss.BootstrapAppliedAt));
+        Assert.Equal((true, (DateTime?)Earlier), (boss.IsAdministrator, boss.BootstrapAppliedAt));
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
     }

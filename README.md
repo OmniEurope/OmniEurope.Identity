@@ -90,7 +90,8 @@ and authenticators keep working.
   Known limitations.
 - **Taking an account back**: a password reset proves the mailbox. When the address was never confirmed before, someone
   else may have opened the account, so the reset also removes the authenticator and the recovery codes. An account whose
-  address was confirmed keeps them.
+  address was confirmed keeps them. Where confirmation is not required, advise the users who turn the authenticator on to
+  confirm their address: until then, whoever reads their mailbox can remove it with a reset.
 - **Two-factor sign-in** with an authenticator application (TOTP, RFC 6238), optional per user, with single-use
   recovery codes stored as keyed hashes. A code is refused when it was already used in its time step.
 - **Organizations**: the organization a request works in is sent in a header and checked against the user's
@@ -144,9 +145,9 @@ the creator role another name.
 
 ### Bootstrap administrators
 
-The account of an address listed in `BootstrapAdministrators` becomes administrator: at startup when the account exists,
-otherwise when its owner registers. The list never creates an account, and needs no password. Taking an address off the
-list, or replacing it, takes the flag from nobody. What else it takes depends on e-mail confirmation:
+The account of an address listed in `BootstrapAdministrators` is administrator: from the next startup when the account
+exists, otherwise as soon as its owner registers. The list never creates an account, and needs no password. Taking an
+address off the list, or replacing it, takes the flag from nobody. What else it takes depends on e-mail confirmation:
 
 - **Confirmation not required** (no `IIdentityEmailSender`, or `Email.ConfirmationMode` `Optional`): nothing. The account is
   administrator as soon as it is registered, and the answer to the registration says so. Whoever registers a listed address
@@ -155,6 +156,15 @@ list, or replacing it, takes the flag from nobody. What else it takes depends on
 - **Confirmation required**: the address must be confirmed (confirmation link or password reset link), checked at
   confirmation, password reset, sign-in and startup. Registering someone else's address then gives nothing.
 
+**An application that has a mail server sets `Email.ConfirmationMode` to `Required`.** In `Automatic` mode, an application
+that loses its e-mail sender (a missing setting, a registration removed) starts without requiring confirmation. Someone who
+had registered a listed address without being able to confirm it then becomes administrator at that start. With
+`Required`, the host refuses to start without a sender.
+
+**Removing an administrator for good** takes two steps, in this order: take the address off the list and restart the
+application, then remove the flag. While the address is listed, a flag removed by another administrator comes back at the next
+sign-in of the account or at the next startup. To keep a listed account out at once, disable it: the list enables nobody.
+
 Blank entries are ignored, so an unset configuration value can be added as it is. An entry that is not a valid address is
 ignored too, and each start logs one warning with its position in the list, not its text.
 
@@ -162,9 +172,8 @@ When confirmation is required, the confirmation link needs the password of the a
 (`ConfirmEmailRequest.Password`, checked under the lockout; a wrong one answers 400 `invalid_credentials` and leaves the
 link usable): someone who registered another person's address with their own password cannot have it confirmed, or
 promoted, by the owner of the mailbox clicking the link. That owner takes the account over with a password reset instead.
-Each account is promoted at most once (`LyraUser.BootstrapAppliedAt`): an administrator flag removed later stays
-removed. An account the application creates itself follows the same rule: it needs `EmailConfirmed` only when confirmation is
-required.
+An account the application creates itself follows the same rule: it needs `EmailConfirmed` only when confirmation is
+required. `LyraUser.BootstrapAppliedAt` keeps the date the list first promoted the account, and decides nothing.
 
 The address of the account must be the listed one, spaces around it and case ignored: both have the same invariant upper
 case (as in "Changing an address") **and** the same invariant lower case. The upper case alone is not enough, because distinct
@@ -180,9 +189,9 @@ List the domain with the letters the account uses.
 List the address as the account writes it. In capitals, a letter stands for its ordinary small form: `ΝΊΚΟΣ` promotes
 `νίκοσ`, never `νίκος`, since nothing tells which of the two was meant. Only the startup says when an account is refused
 for its letters: at each start, it logs one warning, with the identifier of the account and not its address, for every
-account that is confirmed (when confirmation is required), is not an administrator, was never promoted by the list and is
-refused for that reason alone. A registration, a confirmation, a password reset or a sign-in refuses it without a log
-line, and an account that is an administrator already is never named.
+account that is confirmed (when confirmation is required), is not an administrator and is refused for that reason alone. A
+registration, a confirmation, a password reset or a sign-in refuses it without a log line, and an account that is an
+administrator already is never named.
 
 ### Changing an address
 
@@ -261,9 +270,10 @@ answer 202.
 
 A sender that throws (or cannot be created) does not fail the request of a visitor: a registration keeps the account it
 created, and every answer is the usual one. The package logs one error with the identifier of the user and the type of the
-exception, never the address, the link or the message of the exception, which can quote them: the sender logs the details
-the application needs. The user asks for another link later. An administrator who asks for a reset link
-(`POST admin/users/{userId}/password-reset`) gets 503 `email_not_sent` instead of 202.
+exception, never the address, the link or the message of the exception, which can quote them, also when the visitor closed
+the connection meanwhile: the sender logs the details the application needs. The user asks for another link later. An
+administrator who asks for a reset link (`POST admin/users/{userId}/password-reset`) gets 503 `email_not_sent` instead of
+202.
 
 ### Authorization
 
@@ -629,8 +639,8 @@ gate expects exactly one report per test project.
   any existing account by its address, and the member listing then tells whether the address has an account.
   Invitations accepted by the invited user do not exist.
 - E-mails are sent during the request through `IIdentityEmailSender`: the reset and confirmation answers take longer for
-  existing accounts only, above all with a slow mail service, and the registration answer can differ in time for a new and
-  a known address. The answers themselves are the same. Queue the mail in the sender to avoid it.
+  existing accounts only, above all with a slow or failing mail service, and the registration answer can differ in time for
+  a new and a known address. The answers themselves are the same. Queue the mail in the sender to avoid it.
 - Without required e-mail confirmation, registration tells whether an address has an account (`email_taken`).
 - Registering a known address sends its owner a password reset link: the volume is bounded by the rate limit of the
   registration route.

@@ -1,3 +1,8 @@
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace LyraEuropa.Identity.Tests;
@@ -92,26 +97,115 @@ public sealed class EmailSenderFailureTests
         await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, "email_not_sent");
     }
 
+    // The exception leaves the package and may be logged by whoever catches it: it carries nothing the sender wrote.
     [Fact]
-    public async Task A_request_cancelled_while_the_email_is_sent_stays_cancelled_and_is_not_logged_as_a_failure()
+    public async Task A_request_cancelled_while_the_email_is_sent_stays_cancelled_without_the_words_of_the_sender_and_is_not_logged_as_a_failure()
     {
         using var logs = new CapturingLoggerProvider();
         using var aborted = new CancellationTokenSource();
         await using var host = await StartAsync(new HostSettings
         {
-            Services = services => services.AddSingleton<ILoggerProvider>(logs).AddSingleton<IIdentityEmailSender>(new FailingEmailSender((_, _) =>
+            Services = services => services.AddSingleton<ILoggerProvider>(logs).AddSingleton<IIdentityEmailSender>(new FailingEmailSender((email, link) =>
             {
                 aborted.Cancel();
-                return new OperationCanceledException(aborted.Token);
+                return new OperationCanceledException($"Sending {link} was cancelled", new IOException($"Mailbox {email} closed"), aborted.Token);
             })),
         });
         await host.WithDbAsync(db => SeedAsync(db, Known));
         await using var scope = host.App.Services.CreateAsyncScope();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => scope.ServiceProvider.GetRequiredService<EmailFlowService>().ForgotPasswordAsync(new ForgotPasswordRequest(Known), aborted.Token));
 
+        Assert.Equal(aborted.Token, cancelled.CancellationToken);
+        AssertQuotesNothing(cancelled.ToString());
         Assert.DoesNotContain(logs.Entries, entry => entry.Category.EndsWith(nameof(EmailFlowService), StringComparison.Ordinal));
+    }
+
+    // On the real server, which logs whatever a request throws: the visitor closes the connection, then the mail service fails.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_sender_that_fails_once_the_visitor_is_gone_writes_neither_the_address_nor_the_link_in_the_log(bool asCancellation, int entries)
+    {
+        using var logs = new CapturingLoggerProvider();
+        var sender = new AbandonedSender(asCancellation);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var app = BuildOnKestrel(connection, sender, logs);
+        Guid id;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TestDbContext>();
+            await db.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+            id = await SeedAsync(db, Known);
+        }
+
+        app.MapLyraIdentity();
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var visit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var request = client.PostAsJsonAsync($"{Prefix}/{IdentityRoutes.ForgotPassword}", new ForgotPasswordRequest(Known), visit.Token);
+        await sender.Sending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await visit.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        await sender.Failing.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await app.StopAsync(TestContext.Current.CancellationToken); // Waits for the request to end, its log entries included.
+
+        Assert.All(logs.Entries, entry => AssertQuotesNothing($"{entry.Message}{entry.Exception}"));
+        var written = logs.Entries.Where(entry => entry.Category.EndsWith(nameof(EmailFlowService), StringComparison.Ordinal)).ToList();
+        Assert.Equal(entries, written.Count);
+        Assert.All(written, entry => Assert.Contains(id.ToString(), entry.Message, StringComparison.Ordinal));
+        Assert.All(written, entry => Assert.Null(entry.Exception));
+    }
+
+    private static void AssertQuotesNothing(string text)
+    {
+        Assert.DoesNotContain(Known, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("token=", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static WebApplication BuildOnKestrel(SqliteConnection connection, IIdentityEmailSender sender, CapturingLoggerProvider logs)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(logs);
+        builder.Services.AddDbContext<TestDbContext>(options => options.UseSqlite(connection));
+        builder.Services.AddSingleton(sender);
+        builder.Services.AddLyraIdentity<TestDbContext>(options =>
+        {
+            options.Jwt.SigningKey = SigningKey;
+            options.Email.PublicBaseUrl = PublicBaseUrl;
+            options.Sessions.CleanupEnabled = false;
+        });
+        return builder.Build();
+    }
+
+    /// <summary>A mail service that fails only once the request is aborted, with an exception that quotes the address and the link.</summary>
+    private sealed class AbandonedSender(bool asCancellation) : IIdentityEmailSender
+    {
+        private readonly TaskCompletionSource sending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource failing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Sending => sending.Task;
+
+        public Task Failing => failing.Task;
+
+        public Task SendEmailConfirmationAsync(string email, string confirmationLink, CancellationToken cancellationToken) => FailAsync(email, confirmationLink, cancellationToken);
+
+        public Task SendPasswordResetAsync(string email, string resetLink, CancellationToken cancellationToken) => FailAsync(email, resetLink, cancellationToken);
+
+        private async Task FailAsync(string email, string link, CancellationToken cancellationToken)
+        {
+            var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = cancellationToken.Register(aborted.SetResult);
+            sending.TrySetResult();
+            await aborted.Task;
+            failing.TrySetResult();
+            var refusal = new InvalidOperationException($"Mailbox {email} refused {link}");
+            throw asCancellation ? new OperationCanceledException($"Sending {link} to {email} was cancelled", refusal, cancellationToken) : refusal;
+        }
     }
 
     private static HostSettings Settings(Outage outage, CapturingLoggerProvider? logs = null, EmailConfirmationMode confirmation = EmailConfirmationMode.Automatic) => new()

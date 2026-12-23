@@ -88,6 +88,34 @@ public sealed class BootstrapWithoutConfirmationTests
         Assert.Single(await UsersAsync(host));
     }
 
+    // The index and the comparison ignore the case: whoever comes first holds the address, and only that password opens the account.
+    [Fact]
+    public async Task Simultaneous_registrations_of_the_listed_address_in_different_cases_make_one_account_and_one_administrator()
+    {
+        await using var host = await StartAsync(new HostSettings
+        {
+            ConnectionPerContext = true,
+            Identity = options =>
+            {
+                options.Lockout.MaxFailedAttempts = 100;
+                List(options, Listed);
+            },
+        });
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(index => Task.Run(() => host.PostAsync(
+            IdentityRoutes.Register, new RegisterRequest(index % 2 == 0 ? Listed : "BOSS@Example.test", $"password-number-{index}", $"Visitor {index}")))));
+
+        var winner = Assert.Single(Enumerable.Range(0, answers.Length), index => answers[index].StatusCode == HttpStatusCode.Created);
+        Assert.Equal(answers.Length - 1, answers.Count(answer => answer.StatusCode == HttpStatusCode.Conflict));
+        var stored = Assert.Single(await UsersAsync(host));
+        Assert.Equal((true, $"Visitor {winner}"), (stored.IsAdministrator, stored.DisplayName));
+        for (var index = 0; index < answers.Length; index++)
+        {
+            var expected = index == winner ? HttpStatusCode.OK : HttpStatusCode.Unauthorized;
+            Assert.Equal(expected, (await host.LoginAsync(Listed, $"password-number-{index}")).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task The_startup_warns_about_a_malformed_entry_by_its_position_and_not_about_a_blank_one()
     {
