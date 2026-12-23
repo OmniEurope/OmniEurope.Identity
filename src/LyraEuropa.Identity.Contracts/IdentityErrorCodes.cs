@@ -39,6 +39,12 @@ public static class IdentityErrorCodes
     /// <summary>The feature is turned off on this application.</summary>
     public const string FeatureDisabled = "feature_disabled";
 
+    /// <summary>
+    /// The mail service of the application failed, so the e-mail an administrator asked for was not sent. Only administrators get this
+    /// answer: the anonymous requests answer as usual.
+    /// </summary>
+    public const string EmailNotSent = "email_not_sent";
+
     /// <summary>The signed-in user may not do this (missing permission, not a member of the organization, not an administrator).</summary>
     public const string Forbidden = "forbidden";
 

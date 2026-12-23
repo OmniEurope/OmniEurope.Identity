@@ -1,12 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using LyraEuropa.Identity.Contracts;
 using LyraEuropa.Identity.Data;
 
 namespace LyraEuropa.Identity.Internal;
 
-/// <summary>Reset and confirmation links. The anonymous requests never reveal whether an address has an account.</summary>
+/// <summary>
+/// Reset and confirmation links. The anonymous requests never reveal whether an address has an account, a failing e-mail sender included:
+/// the failure is logged and the request answers as usual.
+/// </summary>
 internal sealed class EmailFlowService(
     IdentityDb db,
     UserTokenService tokens,
@@ -14,12 +18,13 @@ internal sealed class EmailFlowService(
     IIdentityPasswordHasher hasher,
     LockoutTracker lockout,
     BootstrapAdministrators bootstrap,
+    TwoFactorService twoFactor,
+    IdentityFeatureState features,
     IServiceProvider services,
-    IOptions<LyraIdentityOptions> options)
+    IOptions<LyraIdentityOptions> options,
+    ILogger<EmailFlowService> logger)
 {
     private IdentityEmailOptions Email => options.Value.Email;
-
-    private IIdentityEmailSender? Sender => services.GetService<IIdentityEmailSender>();
 
     public async Task ForgotPasswordAsync(ForgotPasswordRequest? request, CancellationToken cancellationToken)
     {
@@ -39,37 +44,68 @@ internal sealed class EmailFlowService(
         }
     }
 
-    /// <summary>Sends a reset link; false when no e-mail sender is registered.</summary>
-    public async Task<bool> SendResetAsync(LyraUser user, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends a reset link; null once it is handed over, <see cref="IdentityErrors.FeatureDisabled"/> without an e-mail sender,
+    /// <see cref="IdentityErrors.EmailNotSent"/> when the sender failed. Only an administrator may be told: it says that the account exists.
+    /// </summary>
+    public async Task<IdentityError?> SendResetAsync(LyraUser user, CancellationToken cancellationToken)
     {
-        var sender = Sender;
-        if (sender is null)
+        if (!features.EmailSenderRegistered)
         {
-            return false;
+            return IdentityErrors.FeatureDisabled;
         }
 
         var token = tokens.IssueLink(user, IdentityTokenPurpose.PasswordReset, Email.ResetTokenLifetime);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await sender.SendPasswordResetAsync(user.Email, BuildLink(Email.ResetPasswordPath, token), cancellationToken).ConfigureAwait(false);
-        return true;
+        var link = BuildLink(Email.ResetPasswordPath, token);
+        return await TrySendAsync(user.Id, "password reset", sender => sender.SendPasswordResetAsync(user.Email, link, cancellationToken), cancellationToken)
+            .ConfigureAwait(false) ? null : IdentityErrors.EmailNotSent;
     }
 
+    /// <summary>Sends a confirmation link when an e-mail sender is registered. A failure is only logged: the user can ask for another link.</summary>
     public async Task SendConfirmationAsync(LyraUser user, CancellationToken cancellationToken)
     {
-        var sender = Sender;
-        if (sender is null)
+        if (!features.EmailSenderRegistered)
         {
             return;
         }
 
         var token = tokens.IssueLink(user, IdentityTokenPurpose.EmailConfirmation, Email.ConfirmationTokenLifetime);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await sender.SendEmailConfirmationAsync(user.Email, BuildLink(Email.ConfirmEmailPath, token), cancellationToken).ConfigureAwait(false);
+        var link = BuildLink(Email.ConfirmEmailPath, token);
+        await TrySendAsync(user.Id, "address confirmation", sender => sender.SendEmailConfirmationAsync(user.Email, link, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // The sender is created here too, since its constructor can fail like its methods. Only the types of the exception are logged: its message
+    // can quote the address or the link. For the same reason nothing the sender throws leaves this method, since the server logs what a request
+    // throws: a cancelled request stays cancelled through an exception of its own. A timeout of the mail service, and any other exception
+    // once the visitor is gone, are failures.
+    private async Task<bool> TrySendAsync(Guid userId, string kind, Func<IIdentityEmailSender, Task> send, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await send(services.GetRequiredService<IIdentityEmailSender>()).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            if (exception is OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            logger.LogError(
+                "The {Kind} e-mail of user {UserId} could not be sent: the e-mail sender failed with {Failure} (cause: {Cause}).",
+                kind, userId, exception.GetType().FullName, exception.GetBaseException().GetType().FullName);
+            return false;
+        }
     }
 
     /// <summary>
     /// Sets the password with a reset link, closes every session and ends the other links and the sign-ins waiting for their second step:
-    /// all of it, or nothing when the reset is interrupted, and the link then stays usable.
+    /// all of it, or nothing when the reset is interrupted, and the link then stays usable. When the address was never confirmed before, the
+    /// authenticator and the recovery codes go too: someone else may have opened the account and turned them on to keep the owner out.
     /// </summary>
     public async Task<IdentityError?> ResetPasswordAsync(ResetPasswordRequest? request, CancellationToken cancellationToken)
     {
@@ -99,6 +135,11 @@ internal sealed class EmailFlowService(
             || await tokens.ConsumeAsync(resetToken, IdentityTokenPurpose.PasswordReset, cancellationToken).ConfigureAwait(false) is null)
         {
             return IdentityErrors.InvalidToken;
+        }
+
+        if (!user.EmailConfirmed)
+        {
+            await twoFactor.TurnOffAsync(user, cancellationToken).ConfigureAwait(false);
         }
 
         user.PasswordHash = newHash;

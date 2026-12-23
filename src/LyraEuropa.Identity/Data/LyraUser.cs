@@ -31,8 +31,8 @@ public sealed class LyraUser
     public bool IsAdministrator { get; set; }
 
     /// <summary>
-    /// When the bootstrap administrator list promoted this account (UTC), null if never. Once set, the bootstrap list is never
-    /// applied again to the account, so an administrator flag removed later stays removed.
+    /// When the bootstrap administrator list promoted this account for the first time (UTC), null if never. For information only: the
+    /// list gives the flag again to an account that lost it while its address is listed, and this date then does not change.
     /// </summary>
     public DateTime? BootstrapAppliedAt { get; set; }
 

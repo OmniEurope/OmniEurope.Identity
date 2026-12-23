@@ -86,7 +86,10 @@ public static class IdentityRoutes
     /// <summary>POST, administrators, no body: enables the account again.</summary>
     public const string UserEnable = "admin/users/{userId}/enable";
 
-    /// <summary>POST, administrators, no body: sends a password reset link to the user.</summary>
+    /// <summary>
+    /// POST, administrators, no body: sends a password reset link to the user (503 when the mail service failed:
+    /// <see cref="IdentityErrorCodes.EmailNotSent"/>).
+    /// </summary>
     public const string UserPasswordReset = "admin/users/{userId}/password-reset";
 
     /// <summary>

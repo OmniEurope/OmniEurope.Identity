@@ -14,6 +14,7 @@ internal sealed class AccountService(
     EmailFlowService emails,
     UserTokenService tokens,
     UserProfiles profiles,
+    BootstrapAdministrators bootstrap,
     IdentityFeatureState features,
     IOptions<LyraIdentityOptions> options,
     TimeProvider time)
@@ -22,7 +23,7 @@ internal sealed class AccountService(
     /// Creates an account. When the address must be confirmed, the outcome never tells whether the address already has an account: the
     /// value is null both for a new address (the account is created and the confirmation link sent) and for a known one (nothing is
     /// created; an enabled account receives a password reset link, which proves the mailbox, a disabled one nothing). Otherwise the
-    /// profile of the new account, or <see cref="IdentityErrors.EmailTaken"/>.
+    /// profile of the new account, administrator at once when its address is a bootstrap one, or <see cref="IdentityErrors.EmailTaken"/>.
     /// </summary>
     public async Task<Outcome<UserProfile?>> RegisterAsync(RegisterRequest? request, CancellationToken cancellationToken)
     {
@@ -57,6 +58,8 @@ internal sealed class AccountService(
             return await AnswerKnownAddressAsync(winner, normalized, cancellationToken).ConfigureAwait(false);
         }
 
+        // Before the e-mail, whose sender may use the same database context. Interrupted here, the next sign-in or startup promotes the account.
+        await bootstrap.ApplyAsync(created, cancellationToken).ConfigureAwait(false);
         await emails.SendConfirmationAsync(created, cancellationToken).ConfigureAwait(false);
         return features.EmailConfirmationRequired ? null : await profiles.ToProfileAsync(created, cancellationToken).ConfigureAwait(false);
     }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace LyraEuropa.Identity.Tests;
@@ -144,7 +145,7 @@ public sealed class AdminTests
     }
 
     [Fact]
-    public async Task An_unconfirmed_bootstrap_account_is_not_promoted_even_when_confirmation_is_not_required()
+    public async Task An_unconfirmed_bootstrap_account_is_promoted_when_confirmation_is_not_required()
     {
         await using var host = await StartAsync(new HostSettings
         {
@@ -159,11 +160,11 @@ public sealed class AdminTests
         var session = await host.SignInAsync("unproved@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
 
-        Assert.False(me.IsAdministrator);
+        Assert.Equal((false, true), (me.EmailConfirmed, me.IsAdministrator));
     }
 
     [Fact]
-    public async Task A_removed_bootstrap_administrator_stays_removed_after_signing_in_again()
+    public async Task A_listed_administrator_whose_flag_is_removed_gets_it_back_at_the_next_sign_in()
     {
         await using var host = await StartAsync(new HostSettings
         {
@@ -177,20 +178,78 @@ public sealed class AdminTests
         var first = await host.ConfirmedSignInAsync("first@example.test");
         var second = await host.ConfirmedSignInAsync("second@example.test");
 
+        var promotedAt = await StampAsync();
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+
         var removed = await host.SendAsync(HttpMethod.Delete, Route(IdentityRoutes.UserAdministrator, second.UserId), null, first.AccessToken);
+        var between = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, second.AccessToken));
         var again = await host.SignInAsync("second@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, again.AccessToken));
-        var stamp = await host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.Id == second.UserId)
-            .Select(user => user.BootstrapAppliedAt).SingleAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
-        Assert.False(me.IsAdministrator);
-        Assert.NotNull(stamp);
+        Assert.Equal((false, true), (between.IsAdministrator, me.IsAdministrator));
+        Assert.NotNull(promotedAt);
+        Assert.Equal(promotedAt, await StampAsync()); // The date of the first promotion.
+
+        Task<DateTime?> StampAsync() => host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.Id == second.UserId)
+            .Select(user => user.BootstrapAppliedAt).SingleAsync(TestContext.Current.CancellationToken));
+    }
+
+    // The way to remove an administrator for good, and the proof that leaving the list takes nothing away by itself.
+    [Fact]
+    public async Task An_address_taken_off_the_list_keeps_the_flag_until_it_is_removed_and_does_not_get_it_back()
+    {
+        const string Boss = "boss@example.test";
+        await using var host = await StartAsync(new HostSettings { Identity = o => o.BootstrapAdministrators.Add(Boss) });
+        var admin = await host.SignInAdministratorAsync();
+        var boss = await host.SignInAsync(Boss);
+        host.App.Services.GetRequiredService<IOptions<LyraIdentityOptions>>().Value.BootstrapAdministrators.Clear();
+
+        var kept = await StartUpAndSignInAsync();
+        var removed = await host.SendAsync(HttpMethod.Delete, Route(IdentityRoutes.UserAdministrator, boss.UserId), null, admin.AccessToken);
+        var after = await StartUpAndSignInAsync();
+
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal((true, false), (kept, after));
+
+        async Task<bool> StartUpAndSignInAsync()
+        {
+            await new IdentityStartupService(host.App.Services.GetRequiredService<IServiceScopeFactory>()).StartAsync(TestContext.Current.CancellationToken);
+            var session = await host.SignInAsync(Boss, register: false);
+            return (await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken))).IsAdministrator;
+        }
     }
 
     [Fact]
-    public async Task A_bootstrap_account_promoted_once_is_not_promoted_again_at_startup()
+    public async Task A_listed_account_that_is_administrator_already_is_neither_written_nor_logged()
     {
+        const string Boss = "boss@example.test";
+        var commands = new CommandCounter();
+        using var logs = new CapturingLoggerProvider();
+        await using var host = await StartAsync(new HostSettings
+        {
+            Services = services =>
+            {
+                commands.Register(services);
+                services.AddSingleton<ILoggerProvider>(logs);
+            },
+            Identity = o => o.BootstrapAdministrators.Add(Boss),
+            Seed = db => SeedUserAsync(db, Boss, emailConfirmed: true, administrator: true),
+        });
+
+        await new IdentityStartupService(host.App.Services.GetRequiredService<IServiceScopeFactory>()).StartAsync(TestContext.Current.CancellationToken);
+        await host.SignInAsync(Boss, register: false);
+
+        Assert.NotEmpty(commands.Statements);
+        Assert.DoesNotContain(commands.Statements, statement => statement.Text.Contains("\"BootstrapAppliedAt\" = ", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Category.EndsWith(nameof(BootstrapAdministrators), StringComparison.Ordinal));
+        Assert.Null(await host.WithDbAsync(db => db.Set<LyraUser>().Select(user => user.BootstrapAppliedAt).SingleAsync(TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task A_listed_account_promoted_before_that_lost_the_flag_gets_it_back_at_startup()
+    {
+        var firstPromotion = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
         await using var host = await StartAsync(new HostSettings
         {
             Identity = o =>
@@ -198,23 +257,24 @@ public sealed class AdminTests
                 o.BootstrapAdministrators.Add("demoted@example.test");
                 o.RegistrationOpen = false;
             },
-            Seed = db => SeedUserAsync(db, "demoted@example.test", emailConfirmed: true, bootstrapAppliedAt: new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc)),
+            Seed = db => SeedUserAsync(db, "demoted@example.test", emailConfirmed: true, bootstrapAppliedAt: firstPromotion),
         });
 
         var stored = await host.WithDbAsync(db => db.Set<LyraUser>().SingleAsync(TestContext.Current.CancellationToken));
         var session = await host.SignInAsync("demoted@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
 
-        Assert.False(stored.IsAdministrator);
-        Assert.False(me.IsAdministrator);
+        Assert.Equal((true, firstPromotion), (stored.IsAdministrator, stored.BootstrapAppliedAt));
+        Assert.True(me.IsAdministrator);
     }
 
-    // An administrator takes the flag back while the first sign-in of the account completes. Before the sign-in locks the account, another
-    // sign-in had promoted it: this one reads that. Once it holds the account, the removal waits for it and comes after.
+    // An administrator takes the flag back while the first sign-in of a listed account completes. Before the sign-in locks the account, the
+    // removal comes first and this sign-in gives the flag back. Once it holds the account, the removal waits for it and comes after: it
+    // counts until the next sign-in, which gives the flag back.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task An_administrator_flag_removed_during_a_sign_in_is_not_given_back_by_it(bool whileItHoldsTheAccount)
+    public async Task A_flag_removed_from_a_listed_account_during_a_sign_in_is_given_back_by_the_first_sign_in_that_follows(bool whileItHoldsTheAccount)
     {
         const string Boss = "boss@example.test";
         var hook = new CommandHook();
@@ -237,20 +297,18 @@ public sealed class AdminTests
 
         var first = await host.SignInAsync(Boss, register: false);
         Assert.Equal((1, HttpStatusCode.OK), (hook.Fired, (await removal.AnswerAsync()).StatusCode));
+        var afterTheFirst = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, first.AccessToken));
         var again = await host.SignInAsync(Boss, register: false);
+        var afterTheNext = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, again.AccessToken));
 
-        foreach (var session in new[] { first, again })
-        {
-            Assert.False((await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken))).IsAdministrator);
-        }
-
-        Assert.Equal(whileItHoldsTheAccount, ImpersonationActions.Payload(first.AccessToken).TryGetProperty(IdentityClaimTypes.Administrator, out _));
-        Assert.False(ImpersonationActions.Payload(again.AccessToken).TryGetProperty(IdentityClaimTypes.Administrator, out _));
+        Assert.Equal((!whileItHoldsTheAccount, true), (afterTheFirst.IsAdministrator, afterTheNext.IsAdministrator));
+        Assert.True(ImpersonationActions.Payload(first.AccessToken).TryGetProperty(IdentityClaimTypes.Administrator, out _));
+        Assert.True(ImpersonationActions.Payload(again.AccessToken).TryGetProperty(IdentityClaimTypes.Administrator, out _));
     }
 
-    // The startup has read the account as never promoted; a sign-in promotes it and an administrator takes the flag back before it writes.
+    // The startup has read the listed account without the flag; a sign-in promotes it and an administrator takes the flag back before it writes.
     [Fact]
-    public async Task An_administrator_flag_removed_while_a_startup_runs_is_not_given_back_by_it()
+    public async Task A_flag_removed_from_a_listed_account_while_a_startup_runs_is_given_back_by_it()
     {
         const string Boss = "boss@example.test";
         var hook = new CommandHook();
@@ -267,7 +325,7 @@ public sealed class AdminTests
 
         Assert.Equal(1, hook.Fired);
         var stored = await host.WithDbAsync(db => db.Set<LyraUser>().AsNoTracking().SingleAsync(user => user.Id == boss, TestContext.Current.CancellationToken));
-        Assert.False(stored.IsAdministrator);
+        Assert.True(stored.IsAdministrator);
         Assert.NotNull(stored.BootstrapAppliedAt);
     }
 
@@ -352,7 +410,7 @@ public sealed class AdminTests
 
         var promoted = await host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.IsAdministrator && user.BootstrapAppliedAt != null)
             .Select(user => user.Id).ToListAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(emails.Length, promoted.Count);
+        Assert.Equal(emails.Length + 1, promoted.Count); // The unconfirmed account too: confirmation is not required here.
         var updates = log.Statements.Where(statement => CommandHook.IsUpdate(statement.Text, "users", "BootstrapAppliedAt", "IsAdministrator"));
         Assert.Equal(promoted.Order(), updates.Select(update => Assert.Single(update.Identifiers)));
     }
@@ -370,13 +428,13 @@ public sealed class AdminTests
         return id;
     }
 
-    private static async Task SeedUserAsync(TestDbContext db, string email, bool emailConfirmed, DateTime? bootstrapAppliedAt = null)
+    private static async Task SeedUserAsync(TestDbContext db, string email, bool emailConfirmed, DateTime? bootstrapAppliedAt = null, bool administrator = false)
     {
         db.Add(new LyraUser
         {
             Id = Guid.NewGuid(), Email = email, NormalizedEmail = email.ToUpperInvariant(), DisplayName = "Seeded",
             PasswordHash = new IdentityPasswordHasher().HashPassword(Password), CreatedAt = DateTime.UtcNow,
-            EmailConfirmed = emailConfirmed, BootstrapAppliedAt = bootstrapAppliedAt,
+            EmailConfirmed = emailConfirmed, BootstrapAppliedAt = bootstrapAppliedAt, IsAdministrator = administrator,
         });
         await db.SaveChangesAsync();
     }

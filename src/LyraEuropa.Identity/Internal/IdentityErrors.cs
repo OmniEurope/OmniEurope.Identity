@@ -40,6 +40,9 @@ internal static class IdentityErrors
     public static IdentityError FeatureDisabled { get; } =
         new(StatusCodes.Status400BadRequest, IdentityErrorCodes.FeatureDisabled, "This feature is turned off.");
 
+    public static IdentityError EmailNotSent { get; } =
+        new(StatusCodes.Status503ServiceUnavailable, IdentityErrorCodes.EmailNotSent, "The e-mail could not be sent.");
+
     public static IdentityError Forbidden { get; } =
         new(StatusCodes.Status403Forbidden, IdentityErrorCodes.Forbidden, "You may not do this.");
 

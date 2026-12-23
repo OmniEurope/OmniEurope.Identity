@@ -152,7 +152,18 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
 11. **Check who is administrator** when `BootstrapAdministrators` lists an address with letters outside ASCII: 1.0.0 also gave the
     flag to the account of an address that only shares its upper case (`νίκοσ` for `νίκος`). The upgrade leaves the flags already
     given as they are.
-12. **A host that styles or selects the pages** replaces `oe-identity` with `lyra-identity` in its style sheets, scripts and
+12. **Without required e-mail confirmation, `BootstrapAdministrators` now works, and at once.** An application that sends no
+    e-mail can list an address with registration open: remove any workaround (closed registration, `EmailConfirmed` written by
+    hand). Before the upgrade, check that the accounts of the listed addresses belong to the right people: the first start
+    gives them the flag, confirmed or not. An application that has a mail server sets `Email.ConfirmationMode` to `Required`: in
+    `Automatic` mode, a start without its e-mail sender no longer requires confirmation, and gives the flag to whoever had
+    registered a listed address, confirmed or not.
+13. **Take the address of a former administrator off `BootstrapAdministrators` before the upgrade.** The list promoted an account
+    once; it now gives the flag at every startup and sign-in while the address is listed, so an account whose flag was removed
+    gets it back at the first start.
+14. **Clients that ask for a reset link as an administrator** handle one more answer, 503 `email_not_sent`. A sender that
+    caught its own exceptions to protect the requests may let them out: the package then logs them and tells the administrator.
+15. **A host that styles or selects the pages** replaces `oe-identity` with `lyra-identity` in its style sheets, scripts and
     browser tests (see Renamed). Nothing reports an old selector: it just stops matching.
 
 ### Breaking
@@ -174,6 +185,16 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
 - A confirmation or password reset link is refused (400 `invalid_token`) once the address of the account is no longer the
   one it was sent to, and so is a link sent by 1.0.0.
 - The CSS classes, element ids and form names of the client pages change their prefix (see Renamed).
+- An address listed in `BootstrapAdministrators` no longer has to be confirmed when the application does not require e-mail
+  confirmation: its account becomes administrator when it registers, or at startup when it exists. The host no longer refuses
+  to start with such a list while registration is open. Whoever registers a listed address first is then administrator:
+  require confirmation where that is not acceptable.
+- An account listed in `BootstrapAdministrators` gets the administrator flag at every startup and every sign-in, no longer only
+  once: a flag removed while the address is listed comes back. To remove an administrator for good, take the address off the
+  list first. Taking it off removes the flag from nobody. `LyraUser.BootstrapAppliedAt` stays, as the date of the first
+  promotion; no migration is needed.
+- An administrator who asks for a reset link while the mail service fails gets 503 `email_not_sent`
+  (`IdentityErrorCodes.EmailNotSent`) instead of an unhandled 500.
 
 ### Renamed
 
@@ -209,6 +230,13 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
 
 ### Security
 
+- A failing `IIdentityEmailSender` no longer tells which addresses have an account: forgot password, resend confirmation and
+  registration answered 500 for some addresses and 202 for the others. The failure is logged with the identifier of the user
+  and the type of the exception, without the address, the link or the message, also when the visitor closes the connection before
+  the sender fails.
+- Resetting the password of an account whose address was never confirmed also removes its authenticator and recovery codes.
+  Someone who opened an account with the address of another person and turned the authenticator on kept the owner of the
+  mailbox out after the reset. An account whose address was confirmed keeps its authenticator.
 - Changing or resetting a password is one transaction with closing the sessions and ending the pending reset links and
   second steps. An interrupted request could leave the new password with the old sessions open, or spend a reset link for
   nothing.
@@ -267,13 +295,14 @@ In "Upgrading from OmniEurope.Identity 1.0.0", "1.0.0" alone means that version.
 - The impersonation policy reads everything it compares in one repeatable read transaction. On PostgreSQL and SQLite, a
   permission moved from one organization to another during the check is no longer missed. On SQL Server it still can be:
   see Known limitations in the README.
-- The administrator flag of a bootstrap address is given by one conditional statement: a sign-in, a confirmation, a
-  password reset or a startup running while an administrator removes the flag no longer gives it back.
 - Adding a member first deletes the roles and resource grants an earlier version left behind for that user in the
   organization: they do not come back with the new membership.
 
 ### Fixed
 
+- A registration whose confirmation e-mail fails answers as usual instead of 500: the account was created all the same.
+- A blank entry in `BootstrapAdministrators` counts for nothing, and the startup logs a warning, with its position and
+  without its text, for an entry that is not a valid address; it was ignored without a word.
 - Turning on an authenticator that is already on says so, instead of asking to set it up first, and the profile page says
   that another session changed the authenticator, instead of a missing or malformed field.
 - A startup that promotes several bootstrap addresses writes one account at a time, in identifier order: it can no longer
