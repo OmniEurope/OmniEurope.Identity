@@ -98,7 +98,7 @@ internal sealed class AdminUserService(IdentityDb db, SessionService sessions, E
             return UserNotFound;
         }
 
-        return await emails.SendResetAsync(user, cancellationToken).ConfigureAwait(false) ? null : IdentityErrors.FeatureDisabled;
+        return await emails.SendResetAsync(user, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

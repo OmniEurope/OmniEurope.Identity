@@ -44,24 +44,21 @@ public sealed class HostingTests
     [Theory]
     [InlineData(EmailConfirmationMode.Automatic, false)]
     [InlineData(EmailConfirmationMode.Optional, true)]
-    public async Task Startup_refuses_bootstrap_administrators_with_open_registration_and_no_required_confirmation(EmailConfirmationMode mode, bool withSender)
+    public async Task Startup_accepts_bootstrap_administrators_with_open_registration_and_no_required_confirmation(EmailConfirmationMode mode, bool withSender)
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        var app = Build(
-            new HostSettings
+        await using var host = await StartAsync(new HostSettings
+        {
+            WithEmailSender = withSender,
+            Identity = options =>
             {
-                Identity = options =>
-                {
-                    options.Email.ConfirmationMode = mode;
-                    options.BootstrapAdministrators.Add("boss@example.test");
-                },
+                options.Email.ConfirmationMode = mode;
+                options.BootstrapAdministrators.Add("boss@example.test");
             },
-            connection, TimeProvider.System, withSender ? new FakeEmailSender() : null);
+        });
 
-        var failure = await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync(TestContext.Current.CancellationToken));
+        var features = await ReadAsync<IdentityFeatures>(await host.GetAsync(IdentityRoutes.Features));
 
-        Assert.Contains("BootstrapAdministrators", failure.Message, StringComparison.Ordinal);
-        await app.DisposeAsync();
+        Assert.Equal((true, false), (features.RegistrationOpen, features.EmailConfirmationRequired));
     }
 
     [Fact]

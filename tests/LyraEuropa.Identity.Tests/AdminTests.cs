@@ -144,7 +144,7 @@ public sealed class AdminTests
     }
 
     [Fact]
-    public async Task An_unconfirmed_bootstrap_account_is_not_promoted_even_when_confirmation_is_not_required()
+    public async Task An_unconfirmed_bootstrap_account_is_promoted_when_confirmation_is_not_required()
     {
         await using var host = await StartAsync(new HostSettings
         {
@@ -159,7 +159,7 @@ public sealed class AdminTests
         var session = await host.SignInAsync("unproved@example.test", register: false);
         var me = await ReadAsync<UserProfile>(await host.GetAsync(IdentityRoutes.Me, session.AccessToken));
 
-        Assert.False(me.IsAdministrator);
+        Assert.Equal((false, true), (me.EmailConfirmed, me.IsAdministrator));
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public sealed class AdminTests
 
         var promoted = await host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.IsAdministrator && user.BootstrapAppliedAt != null)
             .Select(user => user.Id).ToListAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(emails.Length, promoted.Count);
+        Assert.Equal(emails.Length + 1, promoted.Count); // The unconfirmed account too: confirmation is not required here.
         var updates = log.Statements.Where(statement => CommandHook.IsUpdate(statement.Text, "users", "BootstrapAppliedAt", "IsAdministrator"));
         Assert.Equal(promoted.Order(), updates.Select(update => Assert.Single(update.Identifiers)));
     }

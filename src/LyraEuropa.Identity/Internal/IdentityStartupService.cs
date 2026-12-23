@@ -10,7 +10,7 @@ namespace LyraEuropa.Identity.Internal;
 /// <summary>
 /// At startup, creates the organization owner role and the organization creator role when organizations are on (and refuses to start
 /// when another role already holds the owner role name), and gives the administrator flag to the bootstrap addresses that already have
-/// a confirmed account the list never promoted. The schema must exist before the host starts.
+/// an account (confirmed, when confirmation is required) the list never promoted. The schema must exist before the host starts.
 /// </summary>
 internal sealed class IdentityStartupService(IServiceScopeFactory scopes) : IHostedService
 {

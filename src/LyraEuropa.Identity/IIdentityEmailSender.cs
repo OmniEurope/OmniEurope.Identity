@@ -2,7 +2,8 @@ namespace LyraEuropa.Identity;
 
 /// <summary>
 /// Sends the e-mails of the identity flows. The application implements it with its own mail service and registers it;
-/// without it, e-mail confirmation and password reset are unavailable.
+/// without it, e-mail confirmation and password reset are unavailable. An exception it throws never fails the request of a visitor: the
+/// package logs the type of the exception and the identifier of the user, never the message, so the implementation logs the details it needs.
 /// </summary>
 public interface IIdentityEmailSender
 {

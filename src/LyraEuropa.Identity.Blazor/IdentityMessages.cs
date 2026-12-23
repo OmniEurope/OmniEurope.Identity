@@ -26,6 +26,7 @@ public static class IdentityMessages
         [IdentityErrorCodes.RegistrationClosed] = "Account creation is closed.",
         [IdentityErrorCodes.ValidationFailed] = "A field is missing or malformed.",
         [IdentityErrorCodes.FeatureDisabled] = "This feature is turned off.",
+        [IdentityErrorCodes.EmailNotSent] = "The e-mail could not be sent. Try again later; if it keeps failing, check the mail service of the application.",
         [IdentityErrorCodes.Forbidden] = NoAccess,
         ["http_403"] = NoAccess,
         [IdentityErrorCodes.NotFound] = "This item does not exist or is not visible to you.",
