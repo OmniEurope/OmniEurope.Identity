@@ -53,6 +53,17 @@ public static class ImpersonationActions
     public static async Task<ImpersonationResponse> ImpersonateAsync(this IdentityTestHost host, TestSession actor, Guid targetId, Guid? organizationId = null) =>
         await ReadAsync<ImpersonationResponse>(await host.StartImpersonationAsync(actor, targetId, organizationId));
 
+    /// <summary>Asserts the server forbids this actor to view as this target, in the named organization or without naming one.</summary>
+    public static async Task AssertCannotImpersonateAsync(this IdentityTestHost host, TestSession actor, Guid targetId, Guid? organizationId = null) =>
+        await AssertProblemAsync(await host.StartImpersonationAsync(actor, targetId, organizationId), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+
+    /// <summary>Starts an impersonation inside an organization and asserts its token reads as the target, with the actor behind it.</summary>
+    public static async Task AssertViewsAsAsync(this IdentityTestHost host, TestSession actor, Guid targetId, Guid organizationId)
+    {
+        var started = await host.ImpersonateAsync(actor, targetId, organizationId);
+        Assert.Equal(new WhoAmIAnswer(targetId, actor.UserId, started.ImpersonationId, true), await host.WhoAmIAsync(started.AccessToken));
+    }
+
     public static async Task<WhoAmIAnswer> WhoAmIAsync(this IdentityTestHost host, string accessToken) =>
         await ReadAsync<WhoAmIAnswer>(await host.GetAsync(WhoAmI, accessToken));
 

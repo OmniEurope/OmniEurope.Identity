@@ -246,10 +246,7 @@ public sealed class OrganizationsPageTests : BunitContext
     [Fact]
     public async Task Changing_the_roles_of_a_member_sends_the_chosen_roles_by_its_identifier_and_reloads_the_members()
     {
-        _members.Add(Bob with { Roles = ["manager"] });
-        var server = Serve();
-        var page = await OpenMembersOfAcme();
-        await Button(page.FindAll("li")[1], "Change roles").ClickAsync(new MouseEventArgs());
+        var (server, page) = await OpenRoleChangeOfBobAsync("manager");
 
         Assert.Equal([("manager", true, false), ("owner", false, false)], RolesOffered(page));
         await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = false });
@@ -266,10 +263,7 @@ public sealed class OrganizationsPageTests : BunitContext
     [Fact]
     public async Task A_held_role_the_manager_may_not_assign_is_shown_read_only_and_sent_back()
     {
-        _members.Add(Bob with { Roles = ["reader"] });
-        var server = Serve();
-        var page = await OpenMembersOfAcme();
-        await Button(page.FindAll("li")[1], "Change roles").ClickAsync(new MouseEventArgs());
+        var (server, page) = await OpenRoleChangeOfBobAsync("reader");
 
         Assert.Equal([("manager", false, false), ("owner", false, false), ("reader (you may not change this role)", true, true)], RolesOffered(page));
         await RoleBox(page, 0).ChangeAsync(new ChangeEventArgs { Value = true });
@@ -495,6 +489,16 @@ public sealed class OrganizationsPageTests : BunitContext
 
     private static Task OpenMembersOfAcmeAsync(IRenderedComponent<Organizations> page) =>
         Button(Row(page, "Acme"), "Members").ClickAsync(new MouseEventArgs());
+
+    // Bob holds the given role, and the change of the roles on its row is open.
+    private async Task<(AdminPageServer Server, IRenderedComponent<Organizations> Page)> OpenRoleChangeOfBobAsync(string heldRole)
+    {
+        _members.Add(Bob with { Roles = [heldRole] });
+        var server = Serve();
+        var page = await OpenMembersOfAcme();
+        await Button(page.FindAll("li")[1], "Change roles").ClickAsync(new MouseEventArgs());
+        return (server, page);
+    }
 
     private async Task<IRenderedComponent<Organizations>> OpenMembersOfAcme()
     {

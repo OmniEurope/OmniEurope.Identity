@@ -278,9 +278,8 @@ public sealed class AdminTests
     {
         const string Boss = "boss@example.test";
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var admin = await host.SignInAdministratorAsync();
-        var boss = await RegisterListedAsync(host, Boss);
+        await using var host = await StartAsync(hook.SideBySide());
+        var (admin, boss) = await AdministratorAndListedAccountAsync(host, Boss);
         var removal = new Rival(() => host.SendAsync(HttpMethod.Delete, Route(IdentityRoutes.UserAdministrator, boss), null, admin.AccessToken));
         if (whileItHoldsTheAccount)
         {
@@ -312,9 +311,8 @@ public sealed class AdminTests
     {
         const string Boss = "boss@example.test";
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var admin = await host.SignInAdministratorAsync();
-        var boss = await RegisterListedAsync(host, Boss);
+        await using var host = await StartAsync(hook.SideBySide());
+        var (admin, boss) = await AdministratorAndListedAccountAsync(host, Boss);
         hook.Arm(PromotesAnAccount, async () =>
         {
             Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(Boss)).StatusCode);
@@ -419,6 +417,10 @@ public sealed class AdminTests
         command.CommandText.Contains("\"BootstrapAppliedAt\" = ", StringComparison.Ordinal);
 
     /// <summary>A confirmed account whose address joins the bootstrap list once it exists, so nothing promoted it yet.</summary>
+    // An administrator, then an account whose address is listed for promotion once the host already runs.
+    private static async Task<(TestSession Admin, Guid Boss)> AdministratorAndListedAccountAsync(IdentityTestHost host, string email) =>
+        (await host.SignInAdministratorAsync(), await RegisterListedAsync(host, email));
+
     private static async Task<Guid> RegisterListedAsync(IdentityTestHost host, string email)
     {
         var id = (await host.RegisterAsync(email)).Id;

@@ -76,7 +76,6 @@ public sealed class LockOrderTests
     {
         var assignment = new AssignRoleRequest(bob.UserId, roleId, change.EndsWith("in an organization", StringComparison.Ordinal) ? teamId : null);
         var grant = new ResourcePermissionGrant(bob.UserId, "project", "p1", TestAppEndpoints.ProjectRead);
-        var role = IdentityRoutes.Role.Replace("{roleId}", roleId.ToString(), StringComparison.Ordinal);
         switch (change)
         {
             case "confirm the address":
@@ -99,22 +98,29 @@ public sealed class LockOrderTests
             case "unassign a role in an organization":
                 await host.AssignAsync(admin, bob.UserId, roleId, teamId);
                 return () => host.SendAsync(HttpMethod.Delete, IdentityRoutes.RoleAssignments, assignment, admin.AccessToken);
-            case "add a member":
-                return () => host.PostAsync(AdminActions.Members(teamId), new AddOrganizationMemberRequest(newcomer, []), admin.AccessToken);
-            case "change the roles of a member":
-                return () => host.SendAsync(
-                    HttpMethod.Put, AdminActions.MemberRoles(teamId, bob.UserId), new SetOrganizationMemberRolesRequest([roleId]), admin.AccessToken);
-            case "remove a member":
-                return () => host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(teamId)}/{bob.UserId}", null, admin.AccessToken);
-            case "save a role":
-                return () => host.SendAsync(HttpMethod.Put, role, new SaveRoleRequest("Badge", [TestAppEndpoints.ProjectRead]), admin.AccessToken);
-            case "delete a role":
-                return () => host.SendAsync(HttpMethod.Delete, role, null, admin.AccessToken);
             case "view as a user":
                 return () => host.StartImpersonationAsync(admin, bob.UserId);
             default:
-                return await PrepareAuthenticatorAsync(host, change, admin, bob);
+                return AdministratorChange(host, change, admin, bob, newcomer, roleId, teamId)
+                    ?? await PrepareAuthenticatorAsync(host, change, admin, bob);
         }
+    }
+
+    // The member and role changes an administrator makes with one request, or null for any other change.
+    private static Func<Task<HttpResponseMessage>>? AdministratorChange(
+        IdentityTestHost host, string change, TestSession admin, TestSession bob, string newcomer, Guid roleId, Guid teamId)
+    {
+        var role = IdentityRoutes.Role.Replace("{roleId}", roleId.ToString(), StringComparison.Ordinal);
+        return change switch
+        {
+            "add a member" => () => host.PostAsync(AdminActions.Members(teamId), new AddOrganizationMemberRequest(newcomer, []), admin.AccessToken),
+            "change the roles of a member" => () => host.SendAsync(
+                HttpMethod.Put, AdminActions.MemberRoles(teamId, bob.UserId), new SetOrganizationMemberRolesRequest([roleId]), admin.AccessToken),
+            "remove a member" => () => host.SendAsync(HttpMethod.Delete, $"{AdminActions.Members(teamId)}/{bob.UserId}", null, admin.AccessToken),
+            "save a role" => () => host.SendAsync(HttpMethod.Put, role, new SaveRoleRequest("Badge", [TestAppEndpoints.ProjectRead]), admin.AccessToken),
+            "delete a role" => () => host.SendAsync(HttpMethod.Delete, role, null, admin.AccessToken),
+            _ => null,
+        };
     }
 
     // The changes that start from an authenticator already set up, and on for all of them but the one that turns it on.

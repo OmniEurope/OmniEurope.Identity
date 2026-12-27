@@ -120,9 +120,7 @@ public sealed class ImpersonationLifecycleTests
     public async Task Ending_the_actors_sessions_ends_it()
     {
         await using var host = await StartAsync(Settings());
-        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
-        var other = await host.SignInAdministratorAsync("other-admin@example.test");
-        var started = await host.ImpersonateAsync(admin, bob.UserId);
+        var (admin, bob, other, started) = await ViewAsBobBesideAnotherAdministratorAsync(host);
 
         await host.PostAsync(IdentityRoutes.UserDisable.Replace("{userId}", admin.UserId.ToString(), StringComparison.Ordinal), null, other.AccessToken);
 
@@ -134,9 +132,7 @@ public sealed class ImpersonationLifecycleTests
     public async Task Disabling_the_target_refuses_its_token_at_once_and_the_next_renewal_ends_it()
     {
         await using var host = await StartAsync(Settings());
-        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
-        var other = await host.SignInAdministratorAsync("other-admin@example.test");
-        var started = await host.ImpersonateAsync(admin, bob.UserId);
+        var (admin, bob, other, started) = await ViewAsBobBesideAnotherAdministratorAsync(host);
 
         await host.PostAsync(IdentityRoutes.UserDisable.Replace("{userId}", bob.UserId.ToString(), StringComparison.Ordinal), null, other.AccessToken);
         var refused = await host.GetAsync(WhoAmI, started.AccessToken);
@@ -151,8 +147,7 @@ public sealed class ImpersonationLifecycleTests
     public async Task A_renewal_ends_it_once_the_target_holds_as_much_as_the_manager()
     {
         await using var host = await StartAsync(Settings());
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (admin, owner, bob, team) = await host.SetUpMemberTeamAsync();
         var started = await host.ImpersonateAsync(owner, bob.UserId, team.Id);
 
         await host.AssignAsync(admin, bob.UserId, await host.OwnerRoleIdAsync(), team.Id);
@@ -280,5 +275,14 @@ public sealed class ImpersonationLifecycleTests
         }
 
         Assert.Empty(await host.AuditRowsAsync());
+    }
+
+    // An administrator viewing as bob, and a second administrator who can act on either of their accounts.
+    private static async Task<(TestSession Admin, TestSession Bob, TestSession Other, ImpersonationResponse Started)> ViewAsBobBesideAnotherAdministratorAsync(
+        IdentityTestHost host)
+    {
+        var (admin, bob) = await host.SignInAdministratorAndBobAsync();
+        var other = await host.SignInAdministratorAsync("other-admin@example.test");
+        return (admin, bob, other, await host.ImpersonateAsync(admin, bob.UserId));
     }
 }

@@ -19,13 +19,9 @@ public sealed class PasswordRaceTests
         await using var host = await StartAsync(Settings(hook));
         var current = await host.SignInAsync(Email);
         var renew = await PrepareAsync(host, current, byLink);
-        HttpResponseMessage? renewed = null;
-        hook.ArmBeforeFirstWrite(async () => renewed = await renew());
 
-        var login = await host.LoginAsync(Email);
+        var login = await SignInOvertakenAsync(host, hook, renew);
 
-        Assert.Equal((1, HttpStatusCode.NoContent), (hook.Fired, renewed?.StatusCode));
-        await AssertProblemAsync(login, HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
         Assert.Null(CookieOf(login));
         Assert.Equal(byLink ? 0 : 1, await OpenSessionsAsync(host));
         // Refused like any wrong password, so it counts as one.
@@ -42,13 +38,9 @@ public sealed class PasswordRaceTests
         await using var host = await StartAsync(Settings(hook));
         var (current, _, _) = await EnableAsync(host, Email);
         var renew = await PrepareAsync(host, current, byLink);
-        HttpResponseMessage? renewed = null;
-        hook.ArmBeforeFirstWrite(async () => renewed = await renew());
 
-        var login = await host.LoginAsync(Email);
+        await SignInOvertakenAsync(host, hook, renew);
 
-        Assert.Equal((1, HttpStatusCode.NoContent), (hook.Fired, renewed?.StatusCode));
-        await AssertProblemAsync(login, HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
         Assert.Equal(0, await PendingAsync(host, IdentityTokenPurpose.TwoFactorLogin));
     }
 
@@ -63,11 +55,8 @@ public sealed class PasswordRaceTests
         var (current, setup, _) = await EnableAsync(host, Email);
         var challenge = await ChallengeAsync(host, Email);
         var rival = new Rival(await PrepareAsync(host, current, byLink));
-        host.Time.Advance(TimeSpan.FromSeconds(30));
-        hook.Arm(CommandHook.Updates("users", "LockoutEndsAt", "FailedLoginCount"), () => rival.RunAgainstAsync(hook));
 
-        var step = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup)));
-        var renewed = await rival.AnswerAsync();
+        var (step, renewed) = await SecondStepAgainstAsync(host, hook, rival, challenge, setup);
 
         Assert.Equal((1, HttpStatusCode.NoContent), (hook.Fired, renewed.StatusCode));
         Assert.Equal(HttpStatusCode.OK, step.StatusCode);
@@ -86,11 +75,8 @@ public sealed class PasswordRaceTests
         var challenge = await ChallengeAsync(host, Email);
         var rival = new Rival(() => host.SendAsync(
             HttpMethod.Delete, IdentityRoutes.UserTwoFactor.Replace("{userId}", current.UserId.ToString(), StringComparison.Ordinal), null, admin.AccessToken));
-        host.Time.Advance(TimeSpan.FromSeconds(30));
-        hook.Arm(CommandHook.Updates("users", "LockoutEndsAt", "FailedLoginCount"), () => rival.RunAgainstAsync(hook));
 
-        var step = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup)));
-        var reset = await rival.AnswerAsync();
+        var (step, reset) = await SecondStepAgainstAsync(host, hook, rival, challenge, setup);
 
         Assert.Equal((1, HttpStatusCode.OK, HttpStatusCode.OK), (hook.Fired, step.StatusCode, reset.StatusCode));
         Assert.Equal(0, await host.WithDbAsync(db => db.Set<LyraSession>()
@@ -105,13 +91,9 @@ public sealed class PasswordRaceTests
         var current = await host.SignInAsync(Email);
         await StoreLegacyHashAsync(host);
         var change = await PrepareAsync(host, current, byLink: false);
-        HttpResponseMessage? changed = null;
-        hook.ArmBeforeFirstWrite(async () => changed = await change());
 
-        var login = await host.LoginAsync(Email);
+        await SignInOvertakenAsync(host, hook, change);
 
-        Assert.Equal((1, HttpStatusCode.NoContent), (hook.Fired, changed?.StatusCode));
-        await AssertProblemAsync(login, HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
         Assert.Equal(HttpStatusCode.OK, (await host.LoginAsync(Email, NewPassword)).StatusCode);
         await AssertProblemAsync(await host.LoginAsync(Email), HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
     }
@@ -222,10 +204,7 @@ public sealed class PasswordRaceTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        var (current, setup, _) = await EnableAsync(host, Email);
-        var challenge = await ChallengeAsync(host, Email);
-        var renew = await PrepareAsync(host, current, byLink: request == "reset");
-        host.Time.Advance(TimeSpan.FromSeconds(30));
+        var send = await PrepareRequestAsync(host, request);
         Task DeleteAsync() => host.WithDbAsync(db => db.Set<LyraUser>().ExecuteDeleteAsync(TestContext.Current.CancellationToken));
         if (request == "change")
         {
@@ -237,12 +216,7 @@ public sealed class PasswordRaceTests
             hook.ArmBeforeFirstWrite(DeleteAsync);
         }
 
-        var answer = request switch
-        {
-            "sign-in" => await host.LoginAsync(Email),
-            "second step" => await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup))),
-            _ => await renew(),
-        };
+        var answer = await send();
 
         Assert.Equal(1, hook.Fired);
         await AssertProblemAsync(answer, status, code);
@@ -265,18 +239,10 @@ public sealed class PasswordRaceTests
             WithEmailSender = true,
             Identity = options => options.Email.ConfirmationMode = EmailConfirmationMode.Optional,
         });
-        var (current, setup, _) = await EnableAsync(host, Email);
-        var challenge = await ChallengeAsync(host, Email);
-        var renew = await PrepareAsync(host, current, byLink: request == "reset");
-        host.Time.Advance(TimeSpan.FromSeconds(30));
+        var send = await PrepareRequestAsync(host, request);
         log.Reset();
 
-        var answer = request switch
-        {
-            "sign-in" => await host.LoginAsync(Email),
-            "second step" => await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup))),
-            _ => await renew(),
-        };
+        var answer = await send();
 
         Assert.True(answer.IsSuccessStatusCode);
         var texts = log.Commands;
@@ -317,6 +283,51 @@ public sealed class PasswordRaceTests
 
         var token = await ResetTokenAsync(host);
         return () => host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(token, NewPassword));
+    }
+
+    /// <summary>
+    /// Signs in while <paramref name="renew"/> sets another password between the check of the old one and the first write: the sign-in is
+    /// refused like any wrong password.
+    /// </summary>
+    private static async Task<HttpResponseMessage> SignInOvertakenAsync(IdentityTestHost host, CommandHook hook, Func<Task<HttpResponseMessage>> renew)
+    {
+        HttpResponseMessage? renewed = null;
+        hook.ArmBeforeFirstWrite(async () => renewed = await renew());
+
+        var login = await host.LoginAsync(Email);
+
+        Assert.Equal((1, HttpStatusCode.NoContent), (hook.Fired, renewed?.StatusCode));
+        await AssertProblemAsync(login, HttpStatusCode.Unauthorized, IdentityErrorCodes.InvalidCredentials);
+        return login;
+    }
+
+    /// <summary>Sends the second step, with the rival running just before the session it opens.</summary>
+    private static async Task<(HttpResponseMessage Step, HttpResponseMessage Rival)> SecondStepAgainstAsync(
+        IdentityTestHost host, CommandHook hook, Rival rival, string challenge, TwoFactorSetupResponse setup)
+    {
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        hook.Arm(CommandHook.Updates("users", "LockoutEndsAt", "FailedLoginCount"), () => rival.RunAgainstAsync(hook));
+
+        var step = await host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup)));
+        return (step, await rival.AnswerAsync());
+    }
+
+    /// <summary>
+    /// Brings an account with its authenticator on up to the named request ("sign-in", "second step", "reset" or "change") and returns what
+    /// sends it.
+    /// </summary>
+    private static async Task<Func<Task<HttpResponseMessage>>> PrepareRequestAsync(IdentityTestHost host, string request)
+    {
+        var (current, setup, _) = await EnableAsync(host, Email);
+        var challenge = await ChallengeAsync(host, Email);
+        var renew = await PrepareAsync(host, current, byLink: request == "reset");
+        host.Time.Advance(TimeSpan.FromSeconds(30));
+        return request switch
+        {
+            "sign-in" => () => host.LoginAsync(Email),
+            "second step" => () => host.PostAsync(IdentityRoutes.LoginTwoFactor, new TwoFactorLoginRequest(challenge, CodeNow(host, setup))),
+            _ => renew,
+        };
     }
 
     private static async Task<string> ResetTokenAsync(IdentityTestHost host)

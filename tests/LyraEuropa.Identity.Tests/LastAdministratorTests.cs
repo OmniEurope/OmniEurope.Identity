@@ -14,9 +14,8 @@ public sealed class LastAdministratorTests
     public async Task Two_administrators_who_remove_each_other_leave_one(string first, string second)
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var ann = await host.SignInAdministratorAsync("ann@example.test");
-        var bob = await host.SignInAdministratorAsync("bob@example.test");
+        await using var host = await StartAsync(hook.SideBySide());
+        var (ann, bob) = await TwoAdministratorsAsync(host);
         HttpResponseMessage? other = null;
         hook.ArmBeforeFirstWrite(async () => other = await RemoveAsync(host, second, bob, ann.UserId));
 
@@ -35,10 +34,8 @@ public sealed class LastAdministratorTests
     public async Task With_a_third_active_administrator_both_changes_pass(string how)
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var ann = await host.SignInAdministratorAsync("ann@example.test");
-        var bob = await host.SignInAdministratorAsync("bob@example.test");
-        var eve = await host.SignInAdministratorAsync("eve@example.test");
+        await using var host = await StartAsync(hook.SideBySide());
+        var (ann, bob, eve) = await ThreeAdministratorsAsync(host);
         HttpResponseMessage? other = null;
         hook.ArmBeforeFirstWrite(async () => other = await RemoveAsync(host, how, bob, ann.UserId));
 
@@ -53,10 +50,8 @@ public sealed class LastAdministratorTests
     public async Task A_disabled_administrator_neither_counts_nor_is_protected()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var ann = await host.SignInAdministratorAsync("ann@example.test");
-        var bob = await host.SignInAdministratorAsync("bob@example.test");
-        var eve = await host.SignInAdministratorAsync("eve@example.test");
+        await using var host = await StartAsync(hook.SideBySide());
+        var (ann, bob, eve) = await ThreeAdministratorsAsync(host);
         Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(host, "disable", ann, eve.UserId)).StatusCode);
         hook.ArmBeforeFirstWrite(() => RemoveAsync(host, "flag", bob, ann.UserId));
 
@@ -173,6 +168,15 @@ public sealed class LastAdministratorTests
         Assert.True(write > locks[^1] + 1);
         Assert.All([.. locks, write], index => Assert.Same(statements[locks[0]].Transaction, statements[index].Transaction));
         Assert.NotNull(statements[write].Transaction);
+    }
+
+    private static async Task<(TestSession Ann, TestSession Bob)> TwoAdministratorsAsync(IdentityTestHost host) =>
+        (await host.SignInAdministratorAsync("ann@example.test"), await host.SignInAdministratorAsync("bob@example.test"));
+
+    private static async Task<(TestSession Ann, TestSession Bob, TestSession Eve)> ThreeAdministratorsAsync(IdentityTestHost host)
+    {
+        var (ann, bob) = await TwoAdministratorsAsync(host);
+        return (ann, bob, await host.SignInAdministratorAsync("eve@example.test"));
     }
 
     private static async Task<TestSession> SignInConfirmedAdministratorAsync(IdentityTestHost host, string email)

@@ -39,8 +39,7 @@ public sealed class ImpersonationHardeningTests
     public async Task An_actor_who_may_view_as_nobody_gets_the_same_refusal_whatever_it_names()
     {
         await using var host = await StartAsync(Settings());
-        var (owner, bob, team) = await host.SetUpTeamWithoutAdministratorAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (owner, bob, team) = await host.SetUpMemberTeamWithoutAdministratorAsync();
         var carol = await host.SignInAsync("carol@example.test");
 
         // Bob is a member who manages nothing; carol belongs to no organization.
@@ -234,11 +233,7 @@ public sealed class ImpersonationHardeningTests
     public async Task With_roles_a_member_manages_the_organization_only_through_the_manage_permission()
     {
         await using var host = await StartAsync(Settings(IdentityAuthorizationMode.Roles));
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        var carol = await host.SignInAsync("carol@example.test");
-        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
-        await host.AddMemberAsync(owner, team.Id, bob.Email, manager.Id);
-        await host.AddMemberAsync(owner, team.Id, carol.Email);
+        var (_, bob, carol, _) = await host.SetUpTeamWithManagerAsync();
 
         Assert.True(Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, bob.AccessToken))).Manages);
         Assert.False(Assert.Single(await ReadAsync<List<OrganizationMembership>>(await host.GetAsync(IdentityRoutes.Organizations, carol.AccessToken))).Manages);

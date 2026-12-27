@@ -74,17 +74,15 @@ public sealed class ImpersonationAdministratorsOnlyTests
     public async Task With_organization_managers_allowed_a_manager_views_as_a_member_of_its_organization_and_never_as_anyone_else()
     {
         await using var host = await StartAsync(Settings());
-        var (owner, bob, team) = await host.SetUpTeamWithoutAdministratorAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (owner, bob, team) = await host.SetUpMemberTeamWithoutAdministratorAsync();
         var carol = await host.SignInAsync("carol@example.test");
 
         Assert.Equal("No such member.", await AssertProblemAsync(await host.StartImpersonationAsync(owner, carol.UserId, team.Id), HttpStatusCode.NotFound, IdentityErrorCodes.NotFound));
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, carol.UserId), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
+        await host.AssertCannotImpersonateAsync(owner, carol.UserId);
+        await host.AssertCannotImpersonateAsync(owner, bob.UserId);
 
-        var started = await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+        await host.AssertViewsAsAsync(owner, bob.UserId, team.Id);
 
-        Assert.Equal(new WhoAmIAnswer(bob.UserId, owner.UserId, started.ImpersonationId, true), await host.WhoAmIAsync(started.AccessToken));
         Assert.False((await host.SingleAuditRowAsync()).StartedByAdministrator);
     }
 
@@ -92,8 +90,7 @@ public sealed class ImpersonationAdministratorsOnlyTests
     public async Task Withdrawing_the_opt_in_refuses_the_managers_running_impersonations_and_keeps_the_administrators()
     {
         await using var host = await StartAsync(Settings());
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (admin, owner, bob, team) = await host.SetUpMemberTeamAsync();
         var byManager = await host.ImpersonateAsync(owner, bob.UserId, team.Id);
         var byAdministrator = await host.ImpersonateAsync(admin, bob.UserId, team.Id);
 

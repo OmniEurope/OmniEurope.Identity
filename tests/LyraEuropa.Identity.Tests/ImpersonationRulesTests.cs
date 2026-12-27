@@ -63,8 +63,7 @@ public sealed class ImpersonationRulesTests
     public async Task A_plain_member_views_as_nobody()
     {
         await using var host = await StartAsync(Settings());
-        var (owner, bob, team) = await host.SetUpTeamWithoutAdministratorAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (owner, bob, team) = await host.SetUpMemberTeamWithoutAdministratorAsync();
 
         await AssertProblemAsync(await host.StartImpersonationAsync(bob, owner.UserId), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         await AssertProblemAsync(await host.StartImpersonationAsync(bob, owner.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
@@ -75,13 +74,11 @@ public sealed class ImpersonationRulesTests
     public async Task An_organization_owner_views_as_a_plain_member_of_its_organization()
     {
         await using var host = await StartAsync(Settings());
-        var (owner, bob, team) = await host.SetUpTeamWithoutAdministratorAsync();
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (owner, bob, team) = await host.SetUpMemberTeamWithoutAdministratorAsync();
 
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        var started = await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+        await host.AssertCannotImpersonateAsync(owner, bob.UserId);
+        await host.AssertViewsAsAsync(owner, bob.UserId, team.Id);
 
-        Assert.Equal(new WhoAmIAnswer(bob.UserId, owner.UserId, started.ImpersonationId, true), await host.WhoAmIAsync(started.AccessToken));
         Assert.Equal(team.Id, (await host.SingleAuditRowAsync()).OrganizationId);
     }
 
@@ -177,39 +174,27 @@ public sealed class ImpersonationRulesTests
     public async Task With_roles_the_target_must_hold_no_permission_the_manager_lacks()
     {
         await using var host = await StartAsync(Settings(IdentityAuthorizationMode.Roles));
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ReportRead);
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (admin, owner, bob, team, reader) = await SetUpTeamAndReportReaderAsync(host);
         await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
 
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        await host.AssignAsync(admin, owner.UserId, reader.Id, team.Id);
-        await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+        await AssertReachedOnlyWithRoleAsync(host, admin, owner, bob.UserId, team.Id, reader.Id, team.Id);
     }
 
     [Fact]
     public async Task With_roles_an_application_wide_role_the_manager_lacks_keeps_the_target_out_of_reach()
     {
         await using var host = await StartAsync(Settings(IdentityAuthorizationMode.Roles));
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ReportRead);
-        await host.AddMemberAsync(owner, team.Id, bob.Email);
+        var (admin, owner, bob, team, reader) = await SetUpTeamAndReportReaderAsync(host);
         await host.AssignAsync(admin, bob.UserId, reader.Id);
 
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        await host.AssignAsync(admin, owner.UserId, reader.Id);
-        await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+        await AssertReachedOnlyWithRoleAsync(host, admin, owner, bob.UserId, team.Id, reader.Id, roleOrganizationId: null);
     }
 
     [Fact]
     public async Task With_roles_a_manager_who_is_not_an_owner_views_as_a_plain_member_but_never_as_another_manager()
     {
         await using var host = await StartAsync(Settings(IdentityAuthorizationMode.Roles));
-        var (admin, owner, bob, team) = await host.SetUpTeamAsync();
-        var carol = await host.SignInAsync("carol@example.test");
-        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
-        await host.AddMemberAsync(owner, team.Id, bob.Email, manager.Id);
-        await host.AddMemberAsync(owner, team.Id, carol.Email);
+        var (owner, bob, carol, team) = await host.SetUpTeamWithManagerAsync();
 
         // Bob manages without owning: he views as carol, the owner never views as him.
         await host.ImpersonateAsync(bob, carol.UserId, team.Id);
@@ -232,9 +217,25 @@ public sealed class ImpersonationRulesTests
 
         // The same application-wide grant, and the permission through a role in the organization, cover bob's two grants.
         await GrantAsync(host, admin, applicationWide with { UserId = owner.UserId }, null);
-        await AssertProblemAsync(await host.StartImpersonationAsync(owner, bob.UserId, team.Id), HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
-        await host.AssignAsync(admin, owner.UserId, reader.Id, team.Id);
-        await host.ImpersonateAsync(owner, bob.UserId, team.Id);
+        await AssertReachedOnlyWithRoleAsync(host, admin, owner, bob.UserId, team.Id, reader.Id, team.Id);
+    }
+
+    // An owner, a plain member of its organization, and a "Reader" role on the reports that nobody holds yet.
+    private static async Task<(TestSession Admin, TestSession Owner, TestSession Bob, OrganizationSummary Team, RoleSummary Reader)> SetUpTeamAndReportReaderAsync(
+        IdentityTestHost host)
+    {
+        var (admin, owner, bob, team) = await host.SetUpMemberTeamAsync();
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ReportRead);
+        return (admin, owner, bob, team, reader);
+    }
+
+    // The owner is refused until it is assigned the role, in the named organization or application wide, and then views as the target.
+    private static async Task AssertReachedOnlyWithRoleAsync(
+        IdentityTestHost host, TestSession admin, TestSession owner, Guid targetId, Guid organizationId, Guid roleId, Guid? roleOrganizationId)
+    {
+        await host.AssertCannotImpersonateAsync(owner, targetId, organizationId);
+        await host.AssignAsync(admin, owner.UserId, roleId, roleOrganizationId);
+        await host.ImpersonateAsync(owner, targetId, organizationId);
     }
 
     private static async Task GrantAsync(IdentityTestHost host, TestSession admin, ResourcePermissionGrant grant, Guid? organizationId)

@@ -9,7 +9,6 @@ public sealed class AddressLetterTests
     private const string FinalSigma = "boss@\u03bd\u03af\u03ba\u03bf\u03c2.test";
     private const string Sigma = "boss@\u03bd\u03af\u03ba\u03bf\u03c3.test";
     private const string CapitalSigma = "BOSS@\u039d\u038a\u039a\u039f\u03a3.TEST";
-    private const string NewPassword = "another-long-password";
 
     // The address the link was sent to, then the one the application writes, which is listed.
     public static TheoryData<string, string, string> OtherMailboxes => WithEveryLink(
@@ -34,9 +33,9 @@ public sealed class AddressLetterTests
         await using var host = await StartAsync(Settings(listed));
         var before = await WithChangedAddressAsync(host, sentTo, listed);
 
-        var answer = await UseAsync(host, kind, host.Email!.Last(kind, sentTo).Token);
+        var answer = await host.UseLinkAsync(kind, host.Email!.Last(kind, sentTo).Token);
 
-        var after = await UserAsync(host);
+        var after = await host.SingleUserAsync();
         Assert.Equal((false, false, before.PasswordHash), (after.EmailConfirmed, after.IsAdministrator, after.PasswordHash));
         await AssertProblemAsync(answer, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
     }
@@ -48,10 +47,10 @@ public sealed class AddressLetterTests
         await using var host = await StartAsync(Settings(listed));
         await WithChangedAddressAsync(host, sentTo, listed);
 
-        var answer = await UseAsync(host, kind, host.Email!.Last(kind, sentTo).Token);
+        var answer = await host.UseLinkAsync(kind, host.Email!.Last(kind, sentTo).Token);
 
         Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
-        var after = await UserAsync(host);
+        var after = await host.SingleUserAsync();
         Assert.Equal((true, true), (after.EmailConfirmed, after.IsAdministrator));
     }
 
@@ -100,13 +99,6 @@ public sealed class AddressLetterTests
         await host.WithDbAsync(db => db.Set<LyraUser>().ExecuteUpdateAsync(
             setters => setters.SetProperty(user => user.Email, written).SetProperty(user => user.NormalizedEmail, InputRules.NormalizeEmail(written)),
             TestContext.Current.CancellationToken));
-        return await UserAsync(host);
+        return await host.SingleUserAsync();
     }
-
-    private static Task<HttpResponseMessage> UseAsync(IdentityTestHost host, string kind, string token) => kind == "confirm"
-        ? host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password))
-        : host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(token, NewPassword));
-
-    private static Task<LyraUser> UserAsync(IdentityTestHost host) =>
-        host.WithDbAsync(db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
 }

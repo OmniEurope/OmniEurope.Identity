@@ -28,6 +28,36 @@ public static class TestScenarios
         return (admin, owner, bob, organization);
     }
 
+    /// <summary>The team of <see cref="SetUpTeamWithoutAdministratorAsync"/>, with bob added to it as a plain member.</summary>
+    public static async Task<(TestSession Owner, TestSession Bob, OrganizationSummary Organization)> SetUpMemberTeamWithoutAdministratorAsync(this IdentityTestHost host)
+    {
+        var (owner, bob, organization) = await host.SetUpTeamWithoutAdministratorAsync();
+        await host.AddMemberAsync(owner, organization.Id, bob.Email);
+        return (owner, bob, organization);
+    }
+
+    /// <summary>The team of <see cref="SetUpTeamAsync"/>, with bob added to it as a plain member.</summary>
+    public static async Task<(TestSession Admin, TestSession Owner, TestSession Bob, OrganizationSummary Organization)> SetUpMemberTeamAsync(this IdentityTestHost host)
+    {
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
+        await host.AddMemberAsync(owner, organization.Id, bob.Email);
+        return (admin, owner, bob, organization);
+    }
+
+    /// <summary>
+    /// The team of <see cref="SetUpTeamAsync"/> on a host with roles: bob holds a "Manager" role, which manages the organization, and carol
+    /// is a plain member. Neither of them owns it.
+    /// </summary>
+    public static async Task<(TestSession Owner, TestSession Bob, TestSession Carol, OrganizationSummary Organization)> SetUpTeamWithManagerAsync(this IdentityTestHost host)
+    {
+        var (admin, owner, bob, organization) = await host.SetUpTeamAsync();
+        var carol = await host.SignInAsync("carol@example.test");
+        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
+        await host.AddMemberAsync(owner, organization.Id, bob.Email, manager.Id);
+        await host.AddMemberAsync(owner, organization.Id, carol.Email);
+        return (owner, bob, carol, organization);
+    }
+
     /// <summary>
     /// An organization an administrator created and handed to an owner who is no organization creator, with bob as a plain member: the
     /// case of every owner an administrator appoints, and of every organization created before creation was restricted.
@@ -49,6 +79,25 @@ public static class TestScenarios
         var confirmed = await host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(host.Email!.Last("confirm", email).Token, Password));
         Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
         return await host.SignInAsync(email, register: false);
+    }
+
+    /// <summary>A host whose requests really run side by side, each on its own connection, with the hook on its database.</summary>
+    public static HostSettings SideBySide(this CommandHook hook) => new() { ConnectionPerContext = true, Services = hook.Register };
+
+    /// <summary>Uses the link of an e-mailed token: a confirmation with the account password, or a reset that sets a new one.</summary>
+    public static Task<HttpResponseMessage> UseLinkAsync(this IdentityTestHost host, string kind, string token) => kind == "confirm"
+        ? host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password))
+        : host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(token, "another-long-password"));
+
+    /// <summary>The only account of the database, as stored.</summary>
+    public static Task<LyraUser> SingleUserAsync(this IdentityTestHost host) =>
+        host.WithDbAsync(db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
+
+    /// <summary>A confirmed account that was never promoted: no flag, no promotion date, and its session is refused the administration.</summary>
+    public static async Task AssertConfirmedButNeverPromotedAsync(this IdentityTestHost host, LyraUser stored, TestSession session)
+    {
+        Assert.Equal((true, false, null), (stored.EmailConfirmed, stored.IsAdministrator, stored.BootstrapAppliedAt));
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.GetAsync(IdentityRoutes.Users, session.AccessToken)).StatusCode);
     }
 
     /// <summary>Exchanges a refresh cookie, with the anti-forgery guard header the browser client sends.</summary>

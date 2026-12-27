@@ -78,10 +78,8 @@ public sealed class MembershipRaceTests
         hook.Arm(CommandHook.Inserts("user_roles"), put.RunMeanwhileAsync);
 
         var assigned = await AssignAsync(host, admin, bob.UserId, role.Id, team.Id);
-        var replaced = await put.AnswerAsync();
 
-        Assert.Equal(1, hook.Fired);
-        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (assigned.StatusCode, replaced.StatusCode));
+        await AssertBothAcceptedAsync(hook, assigned, put);
         Assert.Equal([role.Id], await host.RoleIdsAsync(bob.UserId, team.Id));
     }
 
@@ -96,10 +94,8 @@ public sealed class MembershipRaceTests
         hook.Arm(CommandHook.Inserts("user_roles"), again.RunMeanwhileAsync);
 
         var first = await AssignAsync(host, admin, bob.UserId, role.Id, null);
-        var second = await again.AnswerAsync();
 
-        Assert.Equal(1, hook.Fired);
-        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (first.StatusCode, second.StatusCode));
+        await AssertBothAcceptedAsync(hook, first, again);
         Assert.Equal([role.Id], await host.RoleIdsAsync(bob.UserId, null));
     }
 
@@ -130,10 +126,8 @@ public sealed class MembershipRaceTests
         hook.Arm(CommandHook.Inserts("resource_grants"), removal.RunMeanwhileAsync);
 
         var granted = await GrantAsync(host, admin, bob.UserId, team.Id);
-        var removed = await removal.AnswerAsync();
 
-        Assert.Equal(1, hook.Fired);
-        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (granted.StatusCode, removed.StatusCode));
+        await AssertBothAcceptedAsync(hook, granted, removal);
         Assert.Equal(0, await GrantsAsync(host, bob.UserId));
     }
 
@@ -150,10 +144,8 @@ public sealed class MembershipRaceTests
         hook.Arm(CommandHook.Inserts("resource_grants"), again.RunMeanwhileAsync);
 
         var first = await GrantAsync(host, admin, bob.UserId, scope);
-        var second = await again.AnswerAsync();
 
-        Assert.Equal(1, hook.Fired);
-        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (first.StatusCode, second.StatusCode));
+        await AssertBothAcceptedAsync(hook, first, again);
         Assert.Equal(1, await GrantsAsync(host, bob.UserId));
     }
 
@@ -230,6 +222,15 @@ public sealed class MembershipRaceTests
         {
             await AssertProblemAsync(answer, HttpStatusCode.Forbidden, IdentityErrorCodes.Forbidden);
         }
+    }
+
+    // The stopped request and the one started while it was stopped are both accepted, and the hook ran once.
+    private static async Task AssertBothAcceptedAsync(CommandHook hook, HttpResponseMessage first, Rival rival)
+    {
+        var second = await rival.AnswerAsync();
+
+        Assert.Equal(1, hook.Fired);
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (first.StatusCode, second.StatusCode));
     }
 
     private static HostSettings Settings(CommandHook? hook = null, IdentityAuthorizationMode mode = IdentityAuthorizationMode.Roles) => new()
