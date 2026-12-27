@@ -26,10 +26,8 @@ public sealed class TwoFactorRaceTests
     public async Task A_setup_running_while_the_authenticator_is_turned_on_is_refused_and_keeps_its_secret()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var owner = await host.SignInAsync(Email);
-        var other = await host.SignInAsync(Email, register: false);
-        var mine = await SetupAsync(host, owner);
+        await using var host = await StartAsync(hook.SideBySide());
+        var (owner, other, mine) = await TwoSessionsAndASetupAsync(host);
         HttpResponseMessage? enabled = null;
         hook.ArmBeforeFirstWrite(async () => enabled = await TurnOnAsync(host, owner, mine));
 
@@ -48,10 +46,8 @@ public sealed class TwoFactorRaceTests
     public async Task An_authenticator_is_only_turned_on_with_a_code_of_the_secret_it_keeps()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
-        var owner = await host.SignInAsync(Email);
-        var other = await host.SignInAsync(Email, register: false);
-        var mine = await SetupAsync(host, owner);
+        await using var host = await StartAsync(hook.SideBySide());
+        var (owner, other, mine) = await TwoSessionsAndASetupAsync(host);
         var rival = new Rival(() => TurnOnAsync(host, owner, mine));
         hook.Arm(
             command => command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
@@ -71,7 +67,7 @@ public sealed class TwoFactorRaceTests
     public async Task Of_two_requests_that_turn_the_authenticator_on_the_later_one_is_refused()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
+        await using var host = await StartAsync(hook.SideBySide());
         var owner = await host.SignInAsync(Email);
         var setup = await SetupAsync(host, owner);
         HttpResponseMessage? first = null;
@@ -96,7 +92,7 @@ public sealed class TwoFactorRaceTests
     public async Task A_setup_whose_account_is_deleted_meanwhile_is_refused()
     {
         var hook = new CommandHook();
-        await using var host = await StartAsync(new HostSettings { ConnectionPerContext = true, Services = hook.Register });
+        await using var host = await StartAsync(hook.SideBySide());
         var owner = await host.SignInAsync(Email);
         hook.ArmBeforeFirstWrite(() => host.WithDbAsync(db => db.Set<LyraUser>().ExecuteDeleteAsync(TestContext.Current.CancellationToken)));
 
@@ -122,6 +118,14 @@ public sealed class TwoFactorRaceTests
         var secret = Enumerable.Range(0, texts.Count).Where(index => texts[index].Contains("\"TwoFactorSecret\"", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, secret.Count);
         Assert.All(secret, index => Assert.True(index > userLock, texts[index]));
+    }
+
+    // Two sessions of one account, the first of which set the authenticator up.
+    private static async Task<(TestSession Owner, TestSession Other, TwoFactorSetupResponse Setup)> TwoSessionsAndASetupAsync(IdentityTestHost host)
+    {
+        var owner = await host.SignInAsync(Email);
+        var other = await host.SignInAsync(Email, register: false);
+        return (owner, other, await SetupAsync(host, owner));
     }
 
     private static async Task<TwoFactorSetupResponse> SetupAsync(IdentityTestHost host, TestSession session) =>

@@ -65,8 +65,7 @@ public sealed class ImpersonationPagesTests : BunitContext
     public void Organizations_offers_no_view_as_on_the_user_s_own_row()
     {
         Serve(impersonation: true, self: Carol.UserId.ToString());
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderOrganizations();
         Button(Row(page, "Acme"), "Members").Click();
 
         page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
@@ -81,8 +80,7 @@ public sealed class ImpersonationPagesTests : BunitContext
     public void Organizations_offers_no_view_as_in_an_organization_the_user_does_not_manage()
     {
         var server = Serve(impersonation: true);
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderOrganizations();
         page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
         Button(Row(page, "Globex"), "Members").Click();
 
@@ -90,45 +88,26 @@ public sealed class ImpersonationPagesTests : BunitContext
         Assert.Equal("Members of Globex", page.Find("#lyra-identity-members").TextContent);
         Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
         Button(Row(page, "Acme"), "Members").Click();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));
+        AssertViewAsOnEveryMember(page);
     }
 
     [Fact]
-    public void Organizations_offers_no_view_as_to_a_manager_who_is_not_an_administrator_unless_the_server_allows_managers()
-    {
-        var server = Serve(impersonation: true, administrator: false);
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
-        Button(Row(page, "Acme"), "Members").Click();
-
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
-        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
-    }
+    public void Organizations_offers_no_view_as_to_a_manager_who_is_not_an_administrator_unless_the_server_allows_managers() =>
+        AssertNoViewAsInAcme(Serve(impersonation: true, administrator: false));
 
     [Fact]
     public void Organizations_offers_view_as_to_a_manager_who_is_not_an_administrator_when_the_server_allows_managers()
     {
         Serve(impersonation: true, administrator: false, managers: true);
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        var page = RenderOrganizations();
         Button(Row(page, "Acme"), "Members").Click();
 
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));
+        AssertViewAsOnEveryMember(page);
     }
 
     [Fact]
-    public void Organizations_offers_no_view_as_when_the_server_turned_it_off()
-    {
-        var server = Serve(impersonation: false);
-        var page = Render<Organizations>();
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
-        page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
-        Button(Row(page, "Acme"), "Members").Click();
-
-        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
-        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
-    }
+    public void Organizations_offers_no_view_as_when_the_server_turned_it_off() =>
+        AssertNoViewAsInAcme(Serve(impersonation: false));
 
     [Fact]
     public void The_audit_page_lists_each_record_with_how_it_ended()
@@ -186,6 +165,28 @@ public sealed class ImpersonationPagesTests : BunitContext
         string target, DateTimeOffset? endedAt, string? reason, Guid? organization = null, string? ip = null) =>
         new(Guid.NewGuid(), Guid.NewGuid(), "admin@example.test", Guid.NewGuid(), $"{target}@example.test", organization, Reason, ip,
             Started, Started.AddMinutes(30), endedAt, reason);
+
+    // The organizations page once both organizations of the user are listed.
+    private IRenderedComponent<Organizations> RenderOrganizations()
+    {
+        var page = Render<Organizations>();
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("tbody tr").Count));
+        return page;
+    }
+
+    private static void AssertViewAsOnEveryMember(IRenderedComponent<Organizations> page) =>
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li button").Count(button => button.TextContent == "View as")));
+
+    // Once the server told what it offers, the members of Acme are listed with no way to view as one of them.
+    private void AssertNoViewAsInAcme(AdminPageServer server)
+    {
+        var page = RenderOrganizations();
+        page.WaitForAssertion(() => Assert.Equal(1, server.Count("GET features")));
+        Button(Row(page, "Acme"), "Members").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(2, page.FindAll("li").Count));
+        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "View as");
+    }
 
     private AdminPageServer Serve(
         bool impersonation, Func<HttpResponseMessage>? audit = null, string self = "admin", bool administrator = true, bool managers = false) =>

@@ -24,9 +24,7 @@ public sealed class LookAlikeTests
 
         await new IdentityStartupService(host.App.Services.GetRequiredService<IServiceScopeFactory>()).StartAsync(TestContext.Current.CancellationToken);
 
-        var stored = await host.WithDbAsync(db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
-        Assert.Equal((true, false, null), (stored.EmailConfirmed, stored.IsAdministrator, stored.BootstrapAppliedAt));
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.GetAsync(IdentityRoutes.Users, session.AccessToken)).StatusCode);
+        await host.AssertConfirmedButNeverPromotedAsync(await host.SingleUserAsync(), session);
     }
 
     [Fact]

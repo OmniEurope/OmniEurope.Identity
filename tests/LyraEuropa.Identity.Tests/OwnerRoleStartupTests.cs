@@ -38,16 +38,7 @@ public sealed class OwnerRoleStartupTests
     {
         var hook = new CommandHook();
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        var app = await BuildAsync(connection, new HostSettings
-        {
-            Services = hook.Register,
-            Identity = options =>
-            {
-                options.RegistrationOpen = false;
-                options.BootstrapAdministrators.Add(BossEmail);
-            },
-        });
-        await WithDbAsync(app, AddConfirmedBossAsync);
+        var app = await BuildWithListedBossAsync(connection, hook);
         var first = Guid.NewGuid();
         // The other instance saves the owner role after this one found none, before this one saves its own.
         hook.ArmBeforeTransaction(() => WithDbAsync(app, db => AddRoleAsync(db, first, isOwnerRole: true, IdentityPermissions.ManageOrganization)));
@@ -145,16 +136,7 @@ public sealed class OwnerRoleStartupTests
     {
         var hook = new CommandHook();
         await using var connection = new SqliteConnection("Data Source=:memory:");
-        var app = await BuildAsync(connection, new HostSettings
-        {
-            Services = hook.Register,
-            Identity = options =>
-            {
-                options.RegistrationOpen = false;
-                options.BootstrapAdministrators.Add(BossEmail);
-            },
-        });
-        await WithDbAsync(app, AddConfirmedBossAsync);
+        var app = await BuildWithListedBossAsync(connection, hook);
         hook.Arm(
             CommandHook.Updates("users", "BootstrapAppliedAt", "IsAdministrator"),
             () => WithDbAsync(app, db => db.Set<LyraUser>().ExecuteUpdateAsync(
@@ -167,6 +149,22 @@ public sealed class OwnerRoleStartupTests
         Assert.Equal((true, (DateTime?)Earlier), (boss.IsAdministrator, boss.BootstrapAppliedAt));
         await app.StopAsync(TestContext.Current.CancellationToken);
         await app.DisposeAsync();
+    }
+
+    // A built, not yet started host that lists the address of an account already confirmed, with registration closed.
+    private static async Task<WebApplication> BuildWithListedBossAsync(SqliteConnection connection, CommandHook hook)
+    {
+        var app = await BuildAsync(connection, new HostSettings
+        {
+            Services = hook.Register,
+            Identity = options =>
+            {
+                options.RegistrationOpen = false;
+                options.BootstrapAdministrators.Add(BossEmail);
+            },
+        });
+        await WithDbAsync(app, AddConfirmedBossAsync);
+        return app;
     }
 
     // Builds a host with organizations on over a created, empty schema, without starting it.

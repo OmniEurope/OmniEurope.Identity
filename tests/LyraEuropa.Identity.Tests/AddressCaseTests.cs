@@ -58,9 +58,7 @@ public sealed class AddressCaseTests
 
         await StartUpAgainAsync(host);
 
-        var stored = await UserAsync(host, LongS);
-        Assert.Equal((true, false, null), (stored.EmailConfirmed, stored.IsAdministrator, stored.BootstrapAppliedAt));
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.GetAsync(IdentityRoutes.Users, session.AccessToken)).StatusCode);
+        await host.AssertConfirmedButNeverPromotedAsync(await UserAsync(host, LongS), session);
     }
 
     [Fact]

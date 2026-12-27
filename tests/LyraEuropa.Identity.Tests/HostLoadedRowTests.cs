@@ -142,8 +142,7 @@ public sealed class HostLoadedRowTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        var admin = await host.SignInAdministratorAsync();
-        var role = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var (admin, role) = await AdministratorWithReaderRoleAsync(host);
         var route = Route(IdentityRoutes.Role, "{roleId}", role.Id);
         HttpResponseMessage? removed = null;
         hook.ArmBeforeTransaction(async () => removed = await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest("Reader", []), admin.AccessToken));
@@ -160,8 +159,7 @@ public sealed class HostLoadedRowTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        var admin = await host.SignInAdministratorAsync();
-        var role = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var (admin, role) = await AdministratorWithReaderRoleAsync(host);
         await host.AssignAsync(admin, admin.UserId, role.Id);
         var route = Route(IdentityRoutes.Role, "{roleId}", role.Id);
         HttpResponseMessage? saved = null;
@@ -225,4 +223,11 @@ public sealed class HostLoadedRowTests
         host.WithDbAsync(db => db.Set<LyraUser>().Where(user => user.Email == Email).ExecuteUpdateAsync(change, TestContext.Current.CancellationToken));
 
     private static string Route(string template, string parameter, Guid id) => template.Replace(parameter, id.ToString(), StringComparison.Ordinal);
+
+    // An administrator and the "Reader" role it made, which grants reading projects.
+    private static async Task<(TestSession Admin, RoleSummary Reader)> AdministratorWithReaderRoleAsync(IdentityTestHost host)
+    {
+        var admin = await host.SignInAdministratorAsync();
+        return (admin, await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead));
+    }
 }

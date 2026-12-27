@@ -206,10 +206,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task A_change_that_takes_away_a_role_the_caller_may_not_assign_is_refused_and_changes_nothing(IdentityAuthorizationMode mode)
     {
         await using var host = await StartAsync(Organizations(mode));
-        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
-        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
-        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
-        await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
+        var (_, owner, bob, team, _, manager) = await AppointedTeamWhereBobReadsAsync(host);
 
         // Emptying the roles, and swapping the held role for one the owner may hand out, both take "Reader" away.
         foreach (var roleIds in new Guid[][] { [], [manager.Id] })
@@ -227,10 +224,7 @@ public sealed class OrganizationMemberRolesTests
     public async Task A_held_role_the_caller_may_not_assign_is_kept_as_it_is_when_the_request_keeps_it()
     {
         await using var host = await StartAsync(Roles());
-        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
-        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
-        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
-        await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
+        var (_, owner, bob, team, reader, manager) = await AppointedTeamWhereBobReadsAsync(host);
         var assignment = await AssignmentIdAsync(host, team.Id, bob.UserId, reader.Id);
 
         var given = await host.SendAsync(HttpMethod.Put, RolesOf(team.Id, bob.UserId), new SetOrganizationMemberRolesRequest([reader.Id, manager.Id]), owner.AccessToken);
@@ -367,6 +361,17 @@ public sealed class OrganizationMemberRolesTests
         var ownerRoleId = await host.OwnerRoleIdAsync();
         var route = IdentityRoutes.Role.Replace("{roleId}", ownerRoleId.ToString(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, (await host.SendAsync(HttpMethod.Put, route, new SaveRoleRequest("Owner", permissions), admin.AccessToken)).StatusCode);
+    }
+
+    // The appointed team, where bob holds the "Reader" role and a "Manager" role exists that nobody was given yet.
+    private static async Task<(TestSession Admin, TestSession Owner, TestSession Bob, OrganizationSummary Team, RoleSummary Reader, RoleSummary Manager)>
+        AppointedTeamWhereBobReadsAsync(IdentityTestHost host)
+    {
+        var (admin, owner, bob, team) = await host.SetUpAppointedTeamAsync();
+        var reader = await host.CreateRoleAsync(admin, "Reader", TestAppEndpoints.ProjectRead);
+        var manager = await host.CreateRoleAsync(admin, "Manager", IdentityPermissions.ManageOrganization);
+        await host.AssignAsync(admin, bob.UserId, reader.Id, team.Id);
+        return (admin, owner, bob, team, reader, manager);
     }
 
     private static async Task<IReadOnlyList<string>> RolesOfMemberAsync(IdentityTestHost host, TestSession reader, Guid organizationId, Guid userId) =>

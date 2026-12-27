@@ -8,7 +8,6 @@ public sealed class AddressChangeTests
 {
     private const string Email = "someone@example.test";
     private const string Listed = "boss@example.test";
-    private const string NewPassword = "another-long-password";
 
     [Theory]
     [InlineData("confirm", true, true)]
@@ -29,12 +28,12 @@ public sealed class AddressChangeTests
             user.NormalizedEmail = changesTheNormalizedAddress ? InputRules.NormalizeEmail(Listed) : user.NormalizedEmail;
             return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         });
-        var before = await UserAsync(host);
+        var before = await host.SingleUserAsync();
 
-        var answer = await UseAsync(host, kind, host.Email!.Last(kind, Email).Token);
+        var answer = await host.UseLinkAsync(kind, host.Email!.Last(kind, Email).Token);
 
         await AssertProblemAsync(answer, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
-        var after = await UserAsync(host);
+        var after = await host.SingleUserAsync();
         Assert.Equal((false, false, before.PasswordHash), (after.EmailConfirmed, after.IsAdministrator, after.PasswordHash));
     }
 
@@ -51,10 +50,10 @@ public sealed class AddressChangeTests
         await host.PostAsync(IdentityRoutes.ResendConfirmation, new ResendConfirmationRequest(Listed));
         await host.PostAsync(IdentityRoutes.ForgotPassword, new ForgotPasswordRequest(Listed));
 
-        var answer = await UseAsync(host, kind, host.Email!.Last(kind, Listed).Token);
+        var answer = await host.UseLinkAsync(kind, host.Email!.Last(kind, Listed).Token);
 
         Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
-        var user = await UserAsync(host);
+        var user = await host.SingleUserAsync();
         Assert.Equal((true, true), (user.EmailConfirmed, user.IsAdministrator));
     }
 
@@ -77,18 +76,11 @@ public sealed class AddressChangeTests
             return db.SaveChangesAsync(TestContext.Current.CancellationToken);
         });
 
-        var answer = await UseAsync(host, kind, token);
+        var answer = await host.UseLinkAsync(kind, token);
 
         await AssertProblemAsync(answer, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
-        Assert.False((await UserAsync(host)).EmailConfirmed);
+        Assert.False((await host.SingleUserAsync()).EmailConfirmed);
     }
 
     private static HostSettings Settings() => new() { WithEmailSender = true, Identity = options => options.BootstrapAdministrators.Add(Listed) };
-
-    private static Task<HttpResponseMessage> UseAsync(IdentityTestHost host, string kind, string token) => kind == "confirm"
-        ? host.PostAsync(IdentityRoutes.ConfirmEmail, new ConfirmEmailRequest(token, Password))
-        : host.PostAsync(IdentityRoutes.ResetPassword, new ResetPasswordRequest(token, NewPassword));
-
-    private static Task<LyraUser> UserAsync(IdentityTestHost host) =>
-        host.WithDbAsync(db => db.Set<LyraUser>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken));
 }

@@ -15,8 +15,7 @@ public sealed class ConfirmationRaceTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        await host.RegisterAsync(Email);
-        var link = host.Email!.Last("confirm", Email).Token;
+        var link = await RegisterForLinkAsync(host);
         hook.Arm(
             command => command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
                 && command.CommandText.Contains($"\"{interruptedAt}\" = ", StringComparison.Ordinal),
@@ -39,8 +38,7 @@ public sealed class ConfirmationRaceTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        await host.RegisterAsync(Email);
-        var link = host.Email!.Last("confirm", Email).Token;
+        var link = await RegisterForLinkAsync(host);
         var newHash = new IdentityPasswordHasher().HashPassword(NewPassword);
         hook.Arm(
             CommandHook.Updates("users", "LockoutEndsAt", "FailedLoginCount"),
@@ -60,14 +58,19 @@ public sealed class ConfirmationRaceTests
     {
         var hook = new CommandHook();
         await using var host = await StartAsync(Settings(hook));
-        await host.RegisterAsync(Email);
-        var link = host.Email!.Last("confirm", Email).Token;
+        var link = await RegisterForLinkAsync(host);
         hook.ArmBeforeTransaction(() => host.WithDbAsync(db => db.Set<LyraUser>().ExecuteDeleteAsync(TestContext.Current.CancellationToken)));
 
         var late = await ConfirmAsync(host, link);
 
         Assert.Equal(1, hook.Fired);
         await AssertProblemAsync(late, HttpStatusCode.BadRequest, IdentityErrorCodes.InvalidToken);
+    }
+
+    private static async Task<string> RegisterForLinkAsync(IdentityTestHost host)
+    {
+        await host.RegisterAsync(Email);
+        return host.Email!.Last("confirm", Email).Token;
     }
 
     private static HostSettings Settings(CommandHook hook) => new()
